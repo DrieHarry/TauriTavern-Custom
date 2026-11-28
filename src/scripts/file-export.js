@@ -1,8 +1,18 @@
 import { createFileStagingService } from '../tauri/main/services/files/file-staging-service.js';
 
+function isBlobLike(value) {
+    return Boolean(
+        value
+        && typeof value === 'object'
+        && typeof value.arrayBuffer === 'function'
+        && typeof value.slice === 'function'
+        && typeof value.size === 'number',
+    );
+}
+
 /** @returns {Promise<{ delivered: boolean }>} */
 export async function deliverBlob(blob, fileName) {
-    const payload = blob instanceof Blob ? blob : new Blob([blob ?? '']);
+    const payload = isBlobLike(blob) ? blob : new Blob([blob ?? '']);
     const { safeInvoke } = window.__TAURITAVERN__.invoke;
     const staging = createFileStagingService({ safeInvoke });
     const path = await staging.stageBlob(payload, { kind: 'export', preferredName: fileName });

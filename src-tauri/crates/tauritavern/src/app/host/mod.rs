@@ -33,6 +33,7 @@ pub(crate) use setup::apply_startup_profile;
 pub(crate) use shutdown::exit_for_safe_mode;
 #[cfg(target_os = "windows")]
 pub(crate) use shutdown::request_frontend_shutdown;
+pub(crate) use window::same_app_origin;
 
 pub(crate) fn run() {
     thread_pool::configure();

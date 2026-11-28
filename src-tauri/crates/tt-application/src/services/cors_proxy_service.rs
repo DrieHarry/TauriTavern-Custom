@@ -5,7 +5,7 @@ use url::Url;
 use crate::dto::cors_proxy_dto::CorsProxyRequestDto;
 use crate::errors::ApplicationError;
 use tt_ports::repositories::cors_proxy_repository::{
-    CorsProxyRepository, CorsProxyRequest, CorsProxyResponse,
+    CorsProxyRepository, CorsProxyRequest, CorsProxyResponse, CorsProxyTargets,
 };
 
 /// TauriTavern's own request header, which the target never asked for.
@@ -30,8 +30,9 @@ impl CorsProxyService {
     pub async fn send(
         &self,
         request: CorsProxyRequest,
+        targets: &dyn CorsProxyTargets,
     ) -> Result<CorsProxyResponse, ApplicationError> {
-        Ok(self.repository.send(request).await?)
+        Ok(self.repository.send(request, targets).await?)
     }
 }
 

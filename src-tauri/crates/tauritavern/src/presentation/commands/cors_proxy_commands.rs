@@ -1,17 +1,23 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use tauri::http::StatusCode;
 use tauri::{Manager, ResourceId, State, WebviewWindow};
+use url::Url;
 
 use super::byte_reader_commands::ByteResource;
 use super::chunk_body::chunk_bytes_from_request;
 use crate::app::AppState;
+use crate::app::host::same_app_origin;
 use crate::presentation::commands::helpers::{log_command, map_command_error};
-use crate::presentation::commands::user_endpoint_access::ensure_user_endpoint_access;
+use crate::presentation::commands::user_endpoint_access::allow_user_endpoint;
 use crate::presentation::errors::CommandError;
 use tt_application::dto::cors_proxy_dto::CorsProxyRequestDto;
+use tt_application::services::user_endpoint_access_service::UserEndpointAccessService;
+use tt_domain::errors::DomainError;
+use tt_ports::repositories::cors_proxy_repository::CorsProxyTargets;
 
 const REQUEST_HEADER: &str = "cors-proxy-request";
 const READ_CHUNK_BYTES: usize = 64 * 1024;
@@ -32,6 +38,30 @@ pub struct CorsProxyResponseDto {
     status_text: &'static str,
     headers: Vec<(String, String)>,
     rid: Option<ResourceId>,
+}
+
+struct CorsProxyWindowTargets<'a> {
+    app_url: Option<Url>,
+    locale: &'a str,
+    window: &'a WebviewWindow,
+    access_service: &'a UserEndpointAccessService,
+}
+
+#[async_trait]
+impl CorsProxyTargets for CorsProxyWindowTargets<'_> {
+    async fn allow(&self, url: &Url) -> Result<(), DomainError> {
+        if self
+            .app_url
+            .as_ref()
+            .is_some_and(|app_url| same_app_origin(app_url, url))
+        {
+            return Err(DomainError::InvalidData(
+                "Circular CORS proxy request detected".to_string(),
+            ));
+        }
+
+        allow_user_endpoint(url, self.locale, self.window, self.access_service).await
+    }
 }
 
 #[tauri::command]
@@ -64,15 +94,14 @@ pub async fn send_cors_proxy_request(
     let proxy_request = service
         .prepare_request(dto)
         .map_err(map_command_error("CORS proxy request is invalid"))?;
-    ensure_user_endpoint_access(
-        Some(&proxy_request.url),
-        &metadata.locale,
-        &window,
-        &app_state.services.user_endpoint_access_service,
-    )
-    .await?;
+    let targets = CorsProxyWindowTargets {
+        app_url: window.url().ok(),
+        locale: &metadata.locale,
+        window: &window,
+        access_service: &app_state.services.user_endpoint_access_service,
+    };
     let response = service
-        .send(proxy_request)
+        .send(proxy_request, &targets)
         .await
         .map_err(map_command_error("CORS proxy request failed"))?;
 

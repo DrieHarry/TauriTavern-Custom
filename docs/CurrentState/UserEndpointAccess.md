@@ -22,7 +22,7 @@
 - 命令在发送前询问。不经过命令的请求（Agent 的模型请求与 MCP 工具调用）不询问。
 - 请求经 `HttpClientPool::user_endpoint_client` 发送，pool 按每次请求的来源检查授权，未授权即拒绝。
 - 显式 loopback、RFC1918、IPv6 ULA 地址与 `localhost` 直连，其余遵循 Request Proxy 设置。授权与直连都不看 DNS 解析结果。
-- 重定向最多 5 次且必须同源；本身不跟随重定向的请求（MCP）仍不跟随。
+- 重定向最多 5 次：常规用户端点只跟随同源；CORS 代理 `/proxy/<URL>` 逐跳检查目标来源（每一新来源同样需用户授权，跨源跳转剥离 `Authorization`/`Proxy-Authorization`/`Cookie`，并拒绝指向宿主自身来源的循环目标）；本身不跟随重定向的请求（MCP）仍不跟随。
 
 ## 持久化
 

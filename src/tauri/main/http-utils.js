@@ -50,7 +50,12 @@ function isUrlSearchParamsLike(value) {
 }
 
 function isBlobLike(value) {
-    return getTypeTag(value) === '[object Blob]';
+    const tag = getTypeTag(value);
+    return tag === '[object Blob]' || tag === '[object File]';
+}
+
+function isUrlLike(value) {
+    return getTypeTag(value) === '[object URL]' && typeof value?.href === 'string';
 }
 
 function isArrayBufferLike(value) {
@@ -66,6 +71,10 @@ export function toUrl(input, baseUrl = window.location.origin) {
     try {
         if (input instanceof URL) {
             return input;
+        }
+
+        if (isUrlLike(input)) {
+            return new URL(input.href);
         }
 
         if (isRequestLike(input)) {
@@ -105,7 +114,14 @@ export async function getMethod(input, init) {
  * @param {RequestInit} init
  */
 export function toRequest(url, input, init) {
-    return new Request(isRequestLike(input) ? input : url, init);
+    let requestInit = init;
+    if (init && Object.prototype.hasOwnProperty.call(init, 'body')) {
+        const formData = toCurrentRealmFormData(init.body);
+        if (formData && formData !== init.body) {
+            requestInit = { ...init, body: formData };
+        }
+    }
+    return new Request(isRequestLike(input) ? input : url, requestInit);
 }
 
 /**

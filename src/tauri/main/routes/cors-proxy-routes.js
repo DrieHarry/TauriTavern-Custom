@@ -5,6 +5,11 @@ import { createByteStreamService } from '../services/files/byte-stream-service.j
 
 const REQUEST_HEADER = 'cors-proxy-request';
 
+function isCircularTarget(requestUrl, targetUrl) {
+    return targetUrl.protocol === requestUrl.protocol
+        && targetUrl.host === requestUrl.host;
+}
+
 /**
  * Upstream's `/proxy/<url>`: the host sends the page's request to `<url>` and returns the response as received.
  * Both `'/proxy/' + url` and `'/proxy/' + encodeURIComponent(url)` name the same target.
@@ -20,6 +25,17 @@ export function registerCorsProxyRoutes(router, context) {
             target = decodeURIComponent(wildcard) + url.search;
         } catch {
             return textResponse(`Bad request: invalid proxy target: ${wildcard}`, 400);
+        }
+
+        let targetUrl;
+        try {
+            targetUrl = new URL(target);
+        } catch {
+            return textResponse(`Bad request: invalid proxy target: ${target}`, 400);
+        }
+
+        if (isCircularTarget(url, targetUrl)) {
+            return textResponse('Circular request detected', 400);
         }
 
         const request = toRequest(url, input, init);

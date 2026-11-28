@@ -22,7 +22,17 @@ pub struct CorsProxyResponse {
     pub body: Option<Box<dyn ByteReader>>,
 }
 
+/// Asked before the initial request and before following each redirect hop.
+#[async_trait]
+pub trait CorsProxyTargets: Send + Sync {
+    async fn allow(&self, url: &Url) -> Result<(), DomainError>;
+}
+
 #[async_trait]
 pub trait CorsProxyRepository: Send + Sync {
-    async fn send(&self, request: CorsProxyRequest) -> Result<CorsProxyResponse, DomainError>;
+    async fn send(
+        &self,
+        request: CorsProxyRequest,
+        targets: &dyn CorsProxyTargets,
+    ) -> Result<CorsProxyResponse, DomainError>;
 }

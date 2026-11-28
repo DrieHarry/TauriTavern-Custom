@@ -81,3 +81,18 @@ test('/proxy returns the target response with its body streamed from the host', 
     const { fetch: fetchEmpty } = createProxy(() => ({ status: 204, statusText: 'No Content', headers: [], rid: null }));
     assert.equal((await fetchEmpty('/proxy/https://api.example.com/v1/ping', { method: 'HEAD' })).body, null);
 });
+
+test('/proxy rejects circular requests targeting the app origin without invoking the host', async (t) => {
+    t.after(installHostIdentity());
+    const { calls, fetch } = createProxy(() => ({ status: 200, statusText: 'OK', headers: [], rid: null }));
+
+    for (const path of [`/proxy/${ORIGIN}`, `/proxy/${encodeURIComponent(ORIGIN)}`, `/proxy/${ORIGIN}/api/ping`]) {
+        const response = await fetch(path);
+        assert.equal(response.status, 400);
+    }
+    assert.equal(calls.length, 0);
+
+    const otherPort = await fetch('/proxy/http://tauri.localhost:8080/health');
+    assert.equal(otherPort.status, 200);
+    assert.equal(calls.length, 1);
+});

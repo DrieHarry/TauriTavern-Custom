@@ -368,10 +368,12 @@ fn build_profile_client(
     };
 
     builder = match (profile, user_endpoint_route) {
-        // Download callers follow redirects themselves, so each URL can be allowed before it is
-        // requested; the other two never follow them. A user endpoint only narrows redirects.
+        // Download and CorsProxy callers follow redirects themselves, so each URL can be
+        // allowed before it is requested; the other two never follow them. A user endpoint
+        // only narrows redirects.
         (
             HttpClientProfile::Download
+            | HttpClientProfile::CorsProxy
             | HttpClientProfile::ProviderAuthentication
             | HttpClientProfile::Mcp,
             _,

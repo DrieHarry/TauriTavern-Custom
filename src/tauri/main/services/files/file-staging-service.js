@@ -27,7 +27,10 @@ export function createFileStagingService({ safeInvoke, invoke = invokeHost } = {
      * @returns {Promise<string>}
      */
     async function stageBlob(blob, { kind = 'generic', preferredName = '', preferredExtension = '' } = {}) {
-        const extension = resolveExtension(preferredExtension, preferredName, blob instanceof File ? blob.name : '');
+        const blobName = typeof (/** @type {{ name?: unknown }} */ (blob))?.name === 'string'
+            ? /** @type {{ name: string }} */ (/** @type {unknown} */ (blob)).name
+            : '';
+        const extension = resolveExtension(preferredExtension, preferredName, blobName);
         let filePath = '';
         try {
             const begin = await invokeCommand('stage_file_begin', {

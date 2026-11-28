@@ -4,7 +4,25 @@ use url::Url;
 use crate::presentation::commands::access_consent::{ConsentCopy, ask_once, localized};
 use crate::presentation::errors::CommandError;
 use tt_application::services::user_endpoint_access_service::UserEndpointAccessService;
+use tt_domain::errors::DomainError;
 use tt_domain::models::endpoint_url::http_origin;
+
+pub(super) async fn allow_user_endpoint(
+    destination: &Url,
+    locale: &str,
+    window: &WebviewWindow,
+    access_service: &UserEndpointAccessService,
+) -> Result<(), DomainError> {
+    let origin = http_origin(destination)?;
+    ask_once(
+        window,
+        access_service,
+        &origin,
+        localized(locale, &ZH_HANS, &ZH_HANT, &EN),
+        "Endpoint authorization cancelled by user",
+    )
+    .await
+}
 
 /// `None` denotes a built-in destination and bypasses user consent.
 pub(super) async fn ensure_user_endpoint_access(
@@ -17,15 +35,7 @@ pub(super) async fn ensure_user_endpoint_access(
         return Ok(());
     };
 
-    let origin = http_origin(destination)?;
-    ask_once(
-        window,
-        access_service,
-        &origin,
-        localized(locale, &ZH_HANS, &ZH_HANT, &EN),
-        "Endpoint authorization cancelled by user",
-    )
-    .await?;
+    allow_user_endpoint(destination, locale, window, access_service).await?;
     Ok(())
 }
 

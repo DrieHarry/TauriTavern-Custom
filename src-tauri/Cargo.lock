@@ -1184,7 +1184,10 @@ version = "0.4.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e41632c2efd201c62f1432f7cbee121b97878eab579da9d85676573d1fd33b9"
 dependencies = [
+ "brotli",
  "compression-core",
+ "flate2",
+ "memchr",
  "zstd 0.14.3",
  "zstd-safe 8.2.0",
 ]
@@ -9252,6 +9255,7 @@ dependencies = [
 name = "tt-adapter-provider-http"
 version = "0.1.0"
 dependencies = [
+ "async-compression",
  "async-trait",
  "base64 0.23.1",
  "bytes",
@@ -9267,6 +9271,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "tracing",
  "tt-adapter-http",
  "tt-contracts",

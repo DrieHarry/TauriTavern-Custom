@@ -100,6 +100,17 @@ export function installDialogPolyfillCoverage(targetWindow = window) {
         return;
     }
 
+    let doc = null;
+    try {
+        doc = targetWindow.document;
+    } catch {
+        return;
+    }
+    const mount = doc?.head || doc?.documentElement;
+    if (!mount) {
+        return;
+    }
+
     try {
         if (targetWindow[BRIDGE_SENTINEL]) {
             return;
@@ -107,16 +118,6 @@ export function installDialogPolyfillCoverage(targetWindow = window) {
         targetWindow[BRIDGE_SENTINEL] = true;
     } catch {
         // If we can't store a sentinel, don't attempt to inject.
-        return;
-    }
-
-    let doc = null;
-    try {
-        doc = targetWindow.document;
-    } catch {
-        return;
-    }
-    if (!doc) {
         return;
     }
 
@@ -129,7 +130,7 @@ export function installDialogPolyfillCoverage(targetWindow = window) {
         `});`,
     ].join('\n');
 
-    (doc.head || doc.documentElement).appendChild(script);
+    mount.appendChild(script);
 }
 
 /**

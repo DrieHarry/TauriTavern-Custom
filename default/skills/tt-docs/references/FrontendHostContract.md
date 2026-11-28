@@ -233,7 +233,7 @@ ESM `/scripts/secrets.js` 的 `writeSecret`、`deleteSecret`、`readSecretState`
 拦截生效条件（见 `src/tauri/main/bootstrap.js`）：
 
 - 由宿主启动链路安装；`bootstrapTauriMain()` 只防止重复安装。
-- 仅拦截 **same-origin** 请求（包含被 patch 的同源 iframe/window）。
+- 仅拦截 **same-origin** 请求（包含被 patch 的同源 iframe/window；宿主通过所有帧的 document-start 注入脚本在子页面首个脚本执行前完成挂载）。
 - 是否接管由 `router.canHandle(method, pathname)` 决定（仅看 `url.pathname`）。
 
 ### 4.2 未命中行为（Public）
@@ -251,7 +251,7 @@ ESM `/scripts/secrets.js` 的 `writeSecret`、`deleteSecret`、`readSecretState`
 
 `/api/content/importURL`、`/api/content/importUUID` 与 `/api/assets/download` 的 `character` 类别由宿主下载，响应与上游相同；名单外的来源先询问用户（[导入来源](CurrentState/UserEndpointAccess.md#导入来源)）。两条 content 路由都接受 URL 或站点 ID。
 
-`/proxy/<URL>` 是上游的 CORS 代理。`<URL>` 可以直接拼接，也可以先经 `encodeURIComponent` 编码，宿主解码一次。宿主用页面设置的方法、请求头和正文字节请求目标，只去掉宿主自己的 `X-CSRF-Token`；状态码、响应头和正文原样返回，正文边到达边读取。目标的来源首次使用时询问用户，重定向只跟随同源（[用户端点授权](CurrentState/UserEndpointAccess.md#授权与传输)）。与上游不同：直接拼接时保留查询串，正文二进制安全，不把 401 改成 400，转发响应头，不跟随跨源重定向。
+`/proxy/<URL>` 是上游的 CORS 代理。`<URL>` 可以直接拼接，也可以先经 `encodeURIComponent` 编码，宿主解码一次。指向宿主自身来源的循环请求直接返回 `400`，不弹授权框也不发网络请求。宿主用页面设置的方法、请求头和正文字节请求目标，只去掉宿主自己的 `X-CSRF-Token`；若响应带有 `gzip`/`deflate`/`br`/`zstd` 压缩则流式解压并移除对应的 `Content-Encoding`/`Content-Length` 头，其余状态码、响应头和正文原样返回，正文边到达边读取。目标与每一跳重定向的来源首次使用时均询问用户（最多 5 跳，跨源重定向自动去除 `Authorization`/`Proxy-Authorization`/`Cookie`，见[用户端点授权](CurrentState/UserEndpointAccess.md#授权与传输)）。与上游不同：直接拼接时保留查询串，正文二进制安全，不把 401 改成 400，转发响应头。
 
 `/api/characters/delete` 只删除角色和请求删除的聊天，不删除世界书。界面删卡时如何清理世界书，见[角色世界书](CurrentState/CharacterIdentityContract.md#10-角色世界书)。
 
@@ -387,12 +387,13 @@ TauriTavern 第一方功能在所有平台直接使用同一个原生剪贴板�
 桌面端（Windows/macOS/Linux）：
 
 - `window.open(url, name, features)`：
-  - 若 `features` 指定了 `size/position`（典型 OAuth popup），宿主会在 App 内创建新 WebView 窗口，保持 `window.opener` / `postMessage` 回调语义可用。
+  - 若目标与主窗口同源或为 `about:blank`（例如第三方扩展以新标签页模式打开独立页面），宿主会在 App 内创建同源子 WebView 窗口，挂载宿主资源处理器、全帧 document-start 桥接与 HTML5 文件拖放，保持 `window.opener` / `postMessage` 与 `/api/*` 路由可用。
+  - 若外部链接的 `features` 指定了 `size/position`（典型 OAuth popup），宿主会在 App 内创建新 WebView 窗口，保持 `window.opener` / `postMessage` 回调语义可用。
   - 其余外链（`http/https/mailto/tel`）默认使用系统浏览器打开（避免在 App 内打开文档/升级链接）。
 
 移动宿主（`kind: 'mobile'`）：
 
-- `window.open()` 不创建应用内新窗口；对外链（`http/https/mailto/tel`）通过系统浏览器打开，并返回 `null`（等价“弹窗被阻止”的可观察语义）。
+- `window.open()` 不创建应用内新窗口；主窗口及同源 iframe 中的外链（`http/https/mailto/tel`）通过系统浏览器打开，并返回 `null`（等价“弹窗被阻止”的可观察语义）。
 
 工程约定（Project）：
 

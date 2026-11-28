@@ -15,6 +15,10 @@ import { hostPlatform, isDesktopHost, isMobileHost } from '../../scripts/util/ho
 import { installMobileRuntimeCompat } from './compat/mobile/mobile-runtime-compat.js';
 import { installMobileWindowOpenCompat } from './compat/mobile/mobile-window-open-compat.js';
 import { installDialogPolyfillCoverage } from './compat/dialog/dialog-polyfill-coverage.js';
+import {
+    getWindowOrigin,
+    installSameOriginWindowPatches,
+} from './compat/same-origin-windows.js';
 import { createTraceIdFactory, DEFAULT_TRACE_HEADER } from './kernel/tracing/trace.js';
 import { commandErrorResponse } from '../../scripts/util/command-error-utils.js';
 import { isAbortError } from './kernel/abort-error.js';
@@ -102,19 +106,6 @@ function safePerfMeasure(name, startMark, endMark) {
     }
 }
 
-function getWindowOrigin(targetWindow) {
-    try {
-        const origin = String(targetWindow?.location?.origin || '');
-        if (!origin || origin === 'null') {
-            return window.location.origin;
-        }
-
-        return origin;
-    } catch {
-        return window.location.origin;
-    }
-}
-
 /**
  * Stable platform ABI for vendor / third-party scripts.
  *
@@ -144,97 +135,6 @@ function installHostAbi(context) {
     };
     window.__TAURITAVERN__ = hostAbi;
     return hostAbi;
-}
-
-function installSameOriginWindowPatches(interceptors, downloadBridge, { runtimeCompat } = {}) {
-    const trackedIframes = new WeakSet();
-
-    const patchWindow = (targetWindow) => {
-        if (!targetWindow || getWindowOrigin(targetWindow) !== window.location.origin) {
-            return;
-        }
-
-        runtimeCompat?.(targetWindow);
-
-        interceptors.patchFetch(targetWindow);
-        interceptors.patchJQueryAjax(targetWindow);
-        downloadBridge.patchWindow(targetWindow);
-    };
-
-    const watchIframe = (iframeElement) => {
-        if (!iframeElement || trackedIframes.has(iframeElement)) {
-            return;
-        }
-
-        trackedIframes.add(iframeElement);
-
-        const patchFromIframe = () => {
-            try {
-                patchWindow(iframeElement.contentWindow);
-            } catch {
-                // Ignore cross-origin access failures.
-            }
-        };
-
-        iframeElement.addEventListener('load', patchFromIframe);
-        patchFromIframe();
-    };
-
-    const scanForIframes = (rootNode) => {
-        if (!(rootNode instanceof Element)) {
-            return;
-        }
-
-        if (rootNode instanceof HTMLIFrameElement) {
-            watchIframe(rootNode);
-        }
-
-        for (const iframeElement of rootNode.querySelectorAll('iframe')) {
-            watchIframe(iframeElement);
-        }
-    };
-
-    scanForIframes(document.documentElement);
-
-    const observer = new MutationObserver((records) => {
-        for (const record of records) {
-            for (const addedNode of record.addedNodes) {
-                scanForIframes(addedNode);
-            }
-        }
-    });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-
-    if (typeof window.open === 'function') {
-        const originalOpen = window.open.bind(window);
-        window.open = function patchedWindowOpen(...args) {
-            const openedWindow = originalOpen(...args);
-            if (!openedWindow) {
-                return openedWindow;
-            }
-
-            let attempts = 0;
-            const maxAttempts = 40;
-            const timer = setInterval(() => {
-                attempts += 1;
-                if (openedWindow.closed || attempts >= maxAttempts) {
-                    clearInterval(timer);
-                    return;
-                }
-
-                if (getWindowOrigin(openedWindow) !== window.location.origin) {
-                    return;
-                }
-
-                patchWindow(openedWindow);
-                clearInterval(timer);
-            }, 250);
-
-            return openedWindow;
-        };
-    }
-
-    window.addEventListener('beforeunload', () => observer.disconnect(), { once: true });
 }
 
 export function bootstrapTauriMain() {
@@ -357,6 +257,7 @@ export function bootstrapTauriMain() {
         installDialogPolyfillCoverage(targetWindow);
         if (isMobile) {
             installMobileRuntimeCompat(targetWindow);
+            installMobileWindowOpenCompat(targetWindow);
         } else {
             installDesktopFullscreenShortcut(targetWindow);
         }
@@ -364,7 +265,7 @@ export function bootstrapTauriMain() {
     installSameOriginWindowPatches(interceptors, downloadBridge, {
         runtimeCompat,
     });
-    if (isMobile) installMobileWindowOpenCompat();
+    if (isMobile) installMobileWindowOpenCompat(window);
     preinstallPanelRuntime();
     const readyPromise = Promise.all([
         initializeTauriIntegration(
