@@ -13,6 +13,7 @@ pub mod lan_sync;
 pub mod mcp;
 pub mod repositories;
 pub mod runtime_paths;
+pub mod server_plugins;
 pub mod settings;
 pub mod sync;
 pub mod sync_automation;

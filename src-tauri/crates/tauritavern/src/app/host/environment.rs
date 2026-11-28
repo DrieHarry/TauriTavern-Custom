@@ -10,6 +10,7 @@ use crate::infrastructure::persistence::data_archive_adapters::TauriDataArchiveF
 use crate::infrastructure::sync_host;
 use tt_adapter_http::HttpClientPool;
 use tt_adapter_storage_core::commit_stage::PageGeneration;
+use tt_application::services::server_plugin_service::ServerPluginService;
 
 pub(crate) fn host_environment(app_handle: &AppHandle) -> HostEnvironment {
     HostEnvironment {
@@ -18,6 +19,10 @@ pub(crate) fn host_environment(app_handle: &AppHandle) -> HostEnvironment {
         llm_api_log_store: app_handle.state::<Arc<LlmApiLogStore>>().inner().clone(),
         agent_extension_tools: app_handle
             .state::<Arc<AgentExtensionTools>>()
+            .inner()
+            .clone(),
+        server_plugin_service: app_handle
+            .state::<Arc<ServerPluginService>>()
             .inner()
             .clone(),
         bundled_resources: Arc::new(BundledResourceStore::new(app_handle.clone())),

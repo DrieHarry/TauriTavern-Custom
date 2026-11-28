@@ -5,6 +5,7 @@ use crate::infrastructure::assets::BundledResources;
 use crate::infrastructure::logging::llm_api_logs::LlmApiLogStore;
 use tt_adapter_http::HttpClientPool;
 use tt_adapter_storage_core::commit_stage::PageGeneration;
+use tt_application::services::server_plugin_service::ServerPluginService;
 use tt_ports::data_archive::DataArchiveFileGateway;
 use tt_ports::generation_background::GenerationBackgroundRuntime;
 use tt_ports::lan_discovery::LanDiscoveryHost;
@@ -19,6 +20,7 @@ pub(crate) struct HostEnvironment {
     pub(crate) page_generation: Arc<PageGeneration>,
     pub(crate) llm_api_log_store: Arc<LlmApiLogStore>,
     pub(crate) agent_extension_tools: Arc<AgentExtensionTools>,
+    pub(crate) server_plugin_service: Arc<ServerPluginService>,
     pub(crate) bundled_resources: Arc<dyn BundledResources>,
     pub(crate) generation_background_runtime: Option<Arc<dyn GenerationBackgroundRuntime>>,
     pub(crate) data_archive_file_gateway: Arc<dyn DataArchiveFileGateway>,

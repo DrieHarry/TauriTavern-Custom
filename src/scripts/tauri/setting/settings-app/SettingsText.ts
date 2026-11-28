@@ -7,6 +7,8 @@ import { formatBytes } from '../format-bytes.js';
 import type {
     ChatBackupStorageStats,
     DynamicThemeDraft,
+    ServerPluginHostMode,
+    ServerPluginStatus,
     SettingsDataRootState,
     SettingsOption,
     SettingsTranslate,
@@ -64,6 +66,56 @@ export function requestProxySummary(
         return tr('Off');
     }
     return proxy.url || tr('Enabled');
+}
+
+export function serverPluginsSummary(
+    serverPlugins: { enabled: boolean; remoteUrl: string },
+    effectiveMode: ServerPluginHostMode,
+    status: ServerPluginStatus | null,
+    tr: SettingsTranslate,
+): string {
+    if (!serverPlugins.enabled) {
+        return tr('Off');
+    }
+    if (status?.state === 'error') {
+        return tr('Error');
+    }
+    if (effectiveMode === 'remote') {
+        return serverPlugins.remoteUrl.trim() || tr('Remote Host');
+    }
+    if (status?.state === 'running') {
+        const count = status.plugins.length;
+        return count === 1
+            ? `${tr('Running')} (1)`
+            : `${tr('Running')} (${count})`;
+    }
+    return tr('Local (Node.js)');
+}
+
+export function serverPluginsStatusText(
+    status: ServerPluginStatus | null,
+    tr: SettingsTranslate,
+): string {
+    if (!status || !status.enabled) {
+        return '';
+    }
+    if (status.state === 'error' && status.error) {
+        return status.error;
+    }
+    const parts: string[] = [];
+    if (status.state === 'running') {
+        parts.push(status.nodeVersion ? `${tr('Running')} (${status.nodeVersion})` : tr('Running'));
+    } else if (status.state === 'remote_ready') {
+        parts.push(status.endpoint ? `${tr('Connected')}: ${status.endpoint}` : tr('Connected'));
+    } else if (status.state === 'starting') {
+        parts.push(tr('Starting...'));
+    }
+    if (status.plugins.length > 0) {
+        parts.push(`${tr('Loaded')}: ${status.plugins.map(plugin => plugin.id).join(', ')}`);
+    } else if (status.state === 'running') {
+        parts.push(tr('No server plugins found in plugins folder.'));
+    }
+    return parts.join(' · ');
 }
 
 export function dynamicAppearanceSummary(theme: DynamicThemeDraft, tr: SettingsTranslate): string {

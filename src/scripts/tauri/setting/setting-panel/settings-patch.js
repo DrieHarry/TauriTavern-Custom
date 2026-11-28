@@ -108,6 +108,20 @@ export function buildTauriTavernSettingsUpdate(initial, draft) {
     const normalizedCurrentRequestProxyBypass = normalizeRequestProxyBypass(initial.requestProxy.bypass);
     const normalizedCurrentRequestProxyUrl = String(initial.requestProxy.url || '').trim();
 
+    const nextServerPluginsEnabled = Boolean(draft.serverPlugins?.enabled);
+    const nextServerPluginsMode = draft.serverPlugins?.mode === 'remote' ? 'remote' : 'local';
+    const nextServerPluginsNodePath = String(draft.serverPlugins?.nodePath || '').trim();
+    const nextServerPluginsRemoteUrl = String(draft.serverPlugins?.remoteUrl || '').trim().replace(/\/+$/, '');
+
+    const currentServerPlugins = initial.serverPlugins ?? {
+        enabled: false,
+        mode: 'local',
+        nodePath: '',
+        remoteUrl: '',
+    };
+    const normalizedCurrentServerPluginsNodePath = String(currentServerPlugins.nodePath || '').trim();
+    const normalizedCurrentServerPluginsRemoteUrl = String(currentServerPlugins.remoteUrl || '').trim().replace(/\/+$/, '');
+
     const hasPanelRuntimeChange = Boolean(nextPanelRuntimeProfile)
         && nextPanelRuntimeProfile !== initial.panelRuntimeProfileSource;
     const requiresEmbeddedRuntimeMigration =
@@ -149,6 +163,12 @@ export function buildTauriTavernSettingsUpdate(initial, draft) {
     const hasRequestProxyChange = nextRequestProxyEnabled !== initial.requestProxy.enabled
         || nextRequestProxyUrl !== normalizedCurrentRequestProxyUrl
         || !arraysEqual(nextRequestProxyBypass, normalizedCurrentRequestProxyBypass);
+    const hasServerPluginsChange = Boolean(draft.serverPlugins) && (
+        nextServerPluginsEnabled !== currentServerPlugins.enabled
+        || nextServerPluginsMode !== currentServerPlugins.mode
+        || nextServerPluginsNodePath !== normalizedCurrentServerPluginsNodePath
+        || nextServerPluginsRemoteUrl !== normalizedCurrentServerPluginsRemoteUrl
+    );
 
     const changes = {
         panelRuntimeProfile: hasPanelRuntimeChange,
@@ -241,6 +261,14 @@ export function buildTauriTavernSettingsUpdate(initial, draft) {
                 enabled: nextRequestProxyEnabled,
                 url: nextRequestProxyUrl,
                 bypass: nextRequestProxyBypass,
+            }
+            : null,
+        serverPlugins: hasServerPluginsChange
+            ? {
+                enabled: nextServerPluginsEnabled,
+                mode: nextServerPluginsMode,
+                node_path: nextServerPluginsNodePath,
+                remote_url: nextServerPluginsRemoteUrl,
             }
             : null,
         requiresChatBackupPurgeConfirmation: hasChatBackupsChange

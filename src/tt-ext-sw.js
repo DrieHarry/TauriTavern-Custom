@@ -8,6 +8,7 @@ const USER_IMAGES_ROUTE_PREFIX = '/user/images/';
 const USER_FILES_ROUTE_PREFIX = '/user/files/';
 const USER_AVATARS_ROUTE_PREFIX = '/User Avatars/';
 const USER_AVATARS_ROUTE_PREFIX_ENCODED = '/User%20Avatars/';
+const SERVER_PLUGINS_ROUTE_PREFIX = '/api/plugins/';
 
 const PROXY_REQUEST_MESSAGE_TYPE = 'tt-ext-proxy-request';
 const PROXY_READY_MESSAGE_TYPE = 'tt-ext-proxy-ready';
@@ -29,7 +30,12 @@ function requiresIpcBridge(headers) {
     return IPC_REQUEST_HEADERS.some((name) => headers.has(name));
 }
 
-function shouldProxyRequestPath(pathname) {
+function shouldProxyRequestPath(pathname, method = 'GET') {
+    if (pathname.startsWith(SERVER_PLUGINS_ROUTE_PREFIX)) {
+        const normalizedMethod = String(method || 'GET').toUpperCase();
+        return normalizedMethod === 'GET' || normalizedMethod === 'HEAD';
+    }
+
     return pathname === USER_CSS_ROUTE
         || pathname === THUMBNAIL_ROUTE
         || pathname.startsWith(THIRD_PARTY_EXTENSION_PREFIX)
@@ -84,7 +90,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('fetch', (event) => {
     const requestUrl = new URL(event.request.url);
-    if (!shouldProxyRequestPath(requestUrl.pathname)) {
+    if (!shouldProxyRequestPath(requestUrl.pathname, event.request.method)) {
         return;
     }
 

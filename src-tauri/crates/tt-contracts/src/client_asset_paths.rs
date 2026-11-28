@@ -10,6 +10,11 @@ pub const USER_FILES_ROUTE_PREFIX: &str = "/user/files/";
 pub const THIRD_PARTY_EXTENSION_ROUTE_PREFIX: &str = "/scripts/extensions/third-party/";
 pub const USER_CSS_ROUTE: &str = "/css/user.css";
 pub const THUMBNAIL_ROUTE_PATH: &str = "/thumbnail";
+pub const SERVER_PLUGINS_ROUTE_PREFIX: &str = "/api/plugins/";
+
+pub fn is_server_plugin_route(path: &str) -> bool {
+    path.starts_with(SERVER_PLUGINS_ROUTE_PREFIX)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserDataAssetKind {

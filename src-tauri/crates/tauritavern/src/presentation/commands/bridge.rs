@@ -6,7 +6,11 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 use crate::presentation::commands::helpers::{log_command, map_command_error};
 use crate::presentation::errors::CommandError;
 #[cfg(any(dev, debug_assertions))]
-use crate::presentation::web_resources::tauri_resource_adapter::serve_dev_ipc_resource_from_app;
+use crate::presentation::web_resources::tauri_resource_adapter::{
+    serve_dev_ipc_resource_from_app, serve_dev_server_plugin_from_app,
+};
+#[cfg(any(dev, debug_assertions))]
+use tt_contracts::client_asset_paths::is_server_plugin_route;
 
 const SILLYTAVERN_COMPAT_VERSION: &str = "1.19.1";
 use tt_domain::models::update::UpdateChannel;
@@ -101,12 +105,21 @@ pub struct DevWebResourceResponse {
 
 #[cfg(any(dev, debug_assertions))]
 #[tauri::command]
-pub fn read_dev_web_resource(
+pub async fn read_dev_web_resource(
     app: tauri::AppHandle,
     request: DevWebResourceRequest,
 ) -> Result<DevWebResourceResponse, CommandError> {
     let request = build_dev_web_resource_request(request)?;
-    let response = serve_dev_ipc_resource_from_app(&app, &request);
+    let response = if is_server_plugin_route(request.uri().path()) {
+        serve_dev_server_plugin_from_app(&app, &request).await
+    } else {
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            serve_dev_ipc_resource_from_app(&app_clone, &request)
+        })
+        .await
+        .map_err(|error| CommandError::InternalServerError(error.to_string()))?
+    };
     let (parts, body) = response.into_parts();
     let body = body
         .into_bytes()

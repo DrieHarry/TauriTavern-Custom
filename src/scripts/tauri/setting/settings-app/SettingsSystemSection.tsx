@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import type {
+    ServerPluginStatus,
     SettingsActions,
     SettingsCapabilities,
     SettingsDataRootState,
@@ -8,31 +9,43 @@ import type {
     SettingsTranslate,
 } from './SettingsContract';
 import { ActionButton, SettingRow, SettingsSection, ToggleSwitch } from './SettingsComponents';
+import { SettingsServerPluginsSection } from './SettingsServerPluginsSection';
 import { dataRootStatus, dataRootSummary, requestProxySummary } from './SettingsText';
 
 type RequestProxyDraft = SettingsDraft['requestProxy'];
+type ServerPluginsDraft = SettingsDraft['serverPlugins'];
 
 type SettingsSystemSectionProps = {
     capabilities: SettingsCapabilities;
     proxy: RequestProxyDraft;
+    serverPlugins: ServerPluginsDraft;
+    serverPluginStatus: ServerPluginStatus | null;
     initialDataRoot: SettingsDataRootState | null;
     chooseDataRoot: SettingsActions['chooseDataRoot'];
+    reloadServerPlugins: SettingsActions['reloadServerPlugins'];
     tr: SettingsTranslate;
     onPatchProxy: (patch: Partial<RequestProxyDraft>) => void;
+    onPatchServerPlugins: (patch: Partial<ServerPluginsDraft>) => void;
+    onServerPluginStatusChange: (status: ServerPluginStatus | null) => void;
 };
 
 /**
- * The "System" section: Data Directory projection and the Request Proxy
- * disclosure. The data root is committed immediately by the shell action and
- * is not part of the popup draft, so its projection state lives here.
+ * The "System" section: Data Directory projection, Request Proxy, and Server
+ * Plugins disclosures. The data root is committed immediately by the shell
+ * action and is not part of the popup draft, so its projection state lives here.
  */
 export function SettingsSystemSection({
     capabilities,
     proxy,
+    serverPlugins,
+    serverPluginStatus,
     initialDataRoot,
     chooseDataRoot,
+    reloadServerPlugins,
     tr,
     onPatchProxy,
+    onPatchServerPlugins,
+    onServerPluginStatusChange,
 }: SettingsSystemSectionProps) {
     const [dataRootOpen, setDataRootOpen] = useState(false);
     const [proxyOpen, setProxyOpen] = useState(() => proxy.enabled);
@@ -51,12 +64,6 @@ export function SettingsSystemSection({
         requestProxyUrlRef.current?.focus();
     }, [proxyFocusTick]);
 
-    const systemVisible = capabilities.supportsDataRootSelection
-        || capabilities.requestProxyAllowed
-        || proxy.enabled;
-    if (!systemVisible) {
-        return null;
-    }
     const proxyFieldsDisabled = !proxy.enabled || !capabilities.requestProxyAllowed;
 
     function setRequestProxyEnabled(enabled: boolean): void {
@@ -179,6 +186,16 @@ export function SettingsSystemSection({
                     </div>
                 </details>
             )}
+
+            <SettingsServerPluginsSection
+                capabilities={capabilities}
+                serverPlugins={serverPlugins}
+                status={serverPluginStatus}
+                reloadServerPlugins={reloadServerPlugins}
+                tr={tr}
+                onPatch={onPatchServerPlugins}
+                onStatusChange={onServerPluginStatusChange}
+            />
         </SettingsSection>
     );
 }

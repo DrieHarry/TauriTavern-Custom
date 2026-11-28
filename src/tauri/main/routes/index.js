@@ -25,6 +25,7 @@ import { registerTtsRoutes } from './tts-routes.js';
 import { registerVectorRoutes } from './vector-routes.js';
 import { registerSpriteRoutes } from './sprite-routes.js';
 import { registerCorsProxyRoutes } from './cors-proxy-routes.js';
+import { registerServerPluginRoutes } from './server-plugin-routes.js';
 
 export function registerRoutes(router, context, responses) {
     const generation = createGenerationSessions(context);
@@ -55,4 +56,5 @@ export function registerRoutes(router, context, responses) {
     registerTtsRoutes(router, context, responses);
     registerStatsRoutes(router, context, responses);
     registerCorsProxyRoutes(router, context);
+    registerServerPluginRoutes(router, context);
 }

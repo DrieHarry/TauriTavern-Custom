@@ -20,6 +20,7 @@ fn main() {
     // These are the frontend/resource directories that feed generated Rust artifacts.
     println!("cargo:rerun-if-changed=../../../default/content");
     println!("cargo:rerun-if-changed=../../../default/skills");
+    println!("cargo:rerun-if-changed=../../../default/server-plugins");
     if needs_embedded_resources {
         println!("cargo:rerun-if-changed=../../../src/scripts/templates");
         println!("cargo:rerun-if-changed=../../../src/scripts/extensions");
@@ -157,7 +158,7 @@ fn generate_resource_artifacts(needs_embedded_resources: bool) -> Result<(), Box
     let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
     let mut manifest = BTreeMap::new();
     let mut embedded_resources = Vec::new();
-    for root in ["content", "skills"] {
+    for root in ["content", "skills", "server-plugins"] {
         let source_root = PathBuf::from("../../../default").join(root);
         let mut files = collect_relative_files(&source_root, &source_root)?;
         files.sort();

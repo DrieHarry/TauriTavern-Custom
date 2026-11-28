@@ -17,6 +17,7 @@ pub struct DataDirectory {
     local_extension_sources: PathBuf,
     global_extension_sources: PathBuf,
     global_extensions: PathBuf,
+    plugins: PathBuf,
     characters: PathBuf,
     chats: PathBuf,
     settings: PathBuf,
@@ -36,6 +37,7 @@ impl DataDirectory {
         let local_extension_sources = extension_sources.join("local");
         let global_extension_sources = extension_sources.join("global");
         let global_extensions = root.join("extensions").join("third-party");
+        let plugins = root.join("plugins");
         let characters = default_user.join("characters");
         let chats = default_user.join("chats");
         let settings = default_user.clone();
@@ -55,6 +57,7 @@ impl DataDirectory {
             local_extension_sources,
             global_extension_sources,
             global_extensions,
+            plugins,
             characters,
             chats,
             settings,
@@ -79,6 +82,7 @@ impl DataDirectory {
         self.create_directory(&self.global_extension_sources)
             .await?;
         self.create_directory(&self.global_extensions).await?;
+        self.create_directory(&self.plugins).await?;
 
         // Create default user subdirectories
         let default_user_dirs = [
@@ -152,6 +156,11 @@ impl DataDirectory {
     /// Get the global third-party extensions directory
     pub fn global_extensions(&self) -> &Path {
         &self.global_extensions
+    }
+
+    /// Get the server plugins directory
+    pub fn plugins(&self) -> &Path {
+        &self.plugins
     }
 
     /// Get the characters directory

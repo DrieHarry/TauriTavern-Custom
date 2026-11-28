@@ -194,3 +194,26 @@ test('MiB and GiB chat backup inputs save the same byte limit', () => {
     assert.equal(fromMiB.patch.chat_backups.max_total_bytes, 1536 * 1024 * 1024);
     assert.deepEqual(fromGiB.patch, fromMiB.patch);
 });
+
+test('buildTauriTavernSettingsUpdate emits normalized serverPlugins only when changed', () => {
+    const initial = createTauriTavernSettingsState(createSettings());
+
+    const unchanged = buildTauriTavernSettingsUpdate(initial, createDraft(initial));
+    assert.equal(unchanged.serverPlugins, null);
+
+    const changed = buildTauriTavernSettingsUpdate(initial, createDraft(initial, {
+        serverPlugins: {
+            enabled: true,
+            mode: 'remote',
+            nodePath: ' /usr/bin/node ',
+            remoteUrl: ' http://127.0.0.1:8123/ ',
+        },
+    }));
+    assert.equal(changed.hasChanges, false);
+    assert.deepEqual(changed.serverPlugins, {
+        enabled: true,
+        mode: 'remote',
+        node_path: '/usr/bin/node',
+        remote_url: 'http://127.0.0.1:8123',
+    });
+});

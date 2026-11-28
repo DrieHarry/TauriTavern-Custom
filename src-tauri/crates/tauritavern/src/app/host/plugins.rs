@@ -16,8 +16,10 @@ use tauri::{
 use crate::presentation::main_window_presenter::present_main_window_from_app;
 #[cfg(any(dev, debug_assertions))]
 use crate::presentation::web_resources::dev_protocol_endpoint::{
-    dev_protocol_task_error_response, handle_dev_protocol_request,
+    dev_protocol_task_error_response, handle_dev_protocol_request, handle_dev_server_plugin_request,
 };
+#[cfg(any(dev, debug_assertions))]
+use tt_contracts::client_asset_paths::is_server_plugin_route;
 
 pub(super) fn install<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     #[cfg(desktop)]
@@ -62,14 +64,18 @@ pub(super) fn install<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<
         move |ctx, request, responder| {
             let app_handle = ctx.app_handle().clone();
             let _task = tauri::async_runtime::spawn(async move {
-                let response = tauri::async_runtime::spawn_blocking(move || {
-                    handle_dev_protocol_request(&app_handle, request)
-                })
-                .await
-                .unwrap_or_else(|error| {
-                    tracing::error!("Development resource task failed: {error}");
-                    dev_protocol_task_error_response()
-                });
+                let response = if is_server_plugin_route(request.uri().path()) {
+                    handle_dev_server_plugin_request(&app_handle, request).await
+                } else {
+                    tauri::async_runtime::spawn_blocking(move || {
+                        handle_dev_protocol_request(&app_handle, request)
+                    })
+                    .await
+                    .unwrap_or_else(|error| {
+                        tracing::error!("Development resource task failed: {error}");
+                        dev_protocol_task_error_response()
+                    })
+                };
 
                 responder.respond(response);
             });

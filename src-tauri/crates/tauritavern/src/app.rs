@@ -109,10 +109,25 @@ async fn initialize_app_state(
         .map_err(|error| format!("Failed to load startup settings: {error}"))?;
     host::apply_startup_profile(app_handle, &startup_profile);
 
+    let startup_server_plugins = startup_profile.tauritavern_settings.server_plugins.clone();
     let state = AppState::new(environment, runtime_paths, startup_profile)
         .await
         .map(Arc::new)
         .map_err(|error| format!("Failed to initialize application state: {error}"))?;
+    if startup_server_plugins.enabled {
+        let server_plugin_service = state.services.server_plugin_service.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = server_plugin_service
+                .apply_settings(startup_server_plugins)
+                .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    "Failed to initialize persisted server plugins on startup"
+                );
+            }
+        });
+    }
     state
         .services
         .content_service

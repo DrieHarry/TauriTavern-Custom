@@ -67,6 +67,15 @@ export function installWebHost({ identity, backend, store }) {
         get_safe_mode_prompt: () => null,
         get_tauritavern_settings: settings.get,
         update_tauritavern_settings: ({ dto }) => settings.update(dto),
+        get_server_plugin_status: () => ({
+            enabled: false,
+            supportsLocalRuntime: false,
+            mode: 'remote',
+            state: 'disabled',
+            pluginsDir: '',
+            plugins: [],
+            loadErrors: [],
+        }),
         get_window_snapshot: () => null,
         // Browser logs already stay in the frontend capture; there is no native log file.
         devlog_append_frontend_logs: () => undefined,

@@ -5,6 +5,7 @@ import {
     getChatBackupStorageStats,
     getGenerationNotificationState,
     getRuntimePaths,
+    getServerPluginStatus,
     getTauriTavernSettings,
 } from '../../../../tauri-bridge.js';
 import { getActiveIosPolicyCapabilities } from '../../../tauritavern/ios-policy.js';
@@ -23,6 +24,7 @@ export function resolveTauriTavernSettingsCapabilities(notificationState) {
         lanSyncAllowed: iosCaps?.sync?.lan !== false,
         supportsCloseToTrayOnClose: hostPlatform() === 'windows',
         supportsDataRootSelection,
+        supportsLocalServerPlugins: isDesktopHost(),
         backgroundShowsProgressUi: notificationState.backgroundShowsProgressUi,
     };
 }
@@ -48,6 +50,14 @@ function normalizeChatBackupStorageStats(stats) {
 
 export async function loadChatBackupStorageStats() {
     return normalizeChatBackupStorageStats(await getChatBackupStorageStats());
+}
+
+export async function loadServerPluginStatus() {
+    const status = await getServerPluginStatus();
+    if (!status || typeof status !== 'object') {
+        return null;
+    }
+    return status;
 }
 
 export async function loadTauriTavernSettingsViewModel() {

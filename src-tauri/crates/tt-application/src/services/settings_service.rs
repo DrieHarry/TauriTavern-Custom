@@ -15,7 +15,7 @@ use crate::services::generation_runtime::GenerationRuntime;
 use tt_contracts::byte_commit::CommitBegin;
 use tt_domain::models::settings::{
     AgentRunRetentionSettings, AgentSettings, AppUpdateSettings, ChatBackupSettings,
-    DevLoggingSettings, RequestProxySettings,
+    DevLoggingSettings, RequestProxySettings, ServerPluginsSettings,
 };
 use tt_ports::repositories::settings_repository::{
     SettingsAggregateSignature, SettingsRepository, StoredUserSettings,
@@ -312,6 +312,19 @@ impl SettingsService {
         let _write = self.tauritavern_settings_write_lock.lock().await;
         let mut settings = self.settings_repository.load_tauritavern_settings().await?;
         settings.allow_keys_exposure = allowed;
+        self.settings_repository
+            .save_tauritavern_settings(&settings)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_server_plugins(
+        &self,
+        server_plugins: ServerPluginsSettings,
+    ) -> Result<(), ApplicationError> {
+        let _write = self.tauritavern_settings_write_lock.lock().await;
+        let mut settings = self.settings_repository.load_tauritavern_settings().await?;
+        settings.server_plugins = server_plugins.normalized();
         self.settings_repository
             .save_tauritavern_settings(&settings)
             .await?;

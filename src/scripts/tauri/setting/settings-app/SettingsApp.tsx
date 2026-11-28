@@ -69,7 +69,10 @@ function SettingsApp({
     actions,
     tr,
 }: SettingsAppProps) {
-    const { draft, chatBackupStorageStats } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+    const { draft, chatBackupStorageStats, serverPluginStatus } = useSyncExternalStore(
+        controller.subscribe,
+        controller.getSnapshot,
+    );
     const [appearanceOpen, setAppearanceOpen] = useState(false);
     const [keysExposure, setKeysExposure] = useState(initialKeysExposure);
     const [keysExposureBusy, setKeysExposureBusy] = useState(false);
@@ -321,10 +324,15 @@ function SettingsApp({
             <SettingsSystemSection
                 capabilities={capabilities}
                 proxy={draft.requestProxy}
+                serverPlugins={draft.serverPlugins}
+                serverPluginStatus={serverPluginStatus}
                 initialDataRoot={initialDataRoot}
                 chooseDataRoot={actions.chooseDataRoot}
+                reloadServerPlugins={actions.reloadServerPlugins}
                 tr={tr}
                 onPatchProxy={patch => controller.patchRequestProxy(patch)}
+                onPatchServerPlugins={patch => controller.patchServerPlugins(patch)}
+                onServerPluginStatusChange={status => controller.setServerPluginStatus(status)}
             />
 
             <SettingsSection title={tr('Models')} icon="fa-brain">
@@ -431,6 +439,7 @@ export function mountTauriTavernSettingsApp(
     const controller = createSettingsController({
         values: options.viewModel.values,
         chatBackupStorageStats: options.viewModel.chatBackupStorageStats ?? null,
+        serverPluginStatus: options.viewModel.serverPluginStatus ?? null,
     });
     const root = createRoot(mount);
     let mounted = true;
@@ -456,6 +465,11 @@ export function mountTauriTavernSettingsApp(
             // The popup may already be gone when the stats request resolves.
             if (mounted) {
                 controller.setChatBackupStorageStats(stats);
+            }
+        },
+        setServerPluginStatus: status => {
+            if (mounted) {
+                controller.setServerPluginStatus(status);
             }
         },
         unmount: () => {

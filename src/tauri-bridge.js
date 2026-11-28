@@ -125,6 +125,14 @@ export async function getChatBackupStorageStats() {
     return invoke('get_chat_backup_storage_stats');
 }
 
+export async function getServerPluginStatus() {
+    return invoke('get_server_plugin_status');
+}
+
+export async function reloadServerPlugins() {
+    return invoke('reload_server_plugins');
+}
+
 export async function updateTauriTavernSettings(dto) {
     if (!isPlainObject(dto)) {
         throw new Error('Invalid TauriTavern settings DTO');

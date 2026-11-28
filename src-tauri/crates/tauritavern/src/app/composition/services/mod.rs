@@ -178,6 +178,7 @@ pub(super) async fn build(
     let cors_proxy_service = Arc::new(CorsProxyService::new(
         repositories.cors_proxy_repository.clone(),
     ));
+    let server_plugin_service = environment.server_plugin_service.clone();
     let vector_service = Arc::new(VectorService::new(
         repositories.vector_repository.clone(),
         repositories.remote_embedding_repository.clone(),
@@ -337,6 +338,7 @@ pub(super) async fn build(
         provider_metadata_service,
         searxng_search_service,
         cors_proxy_service,
+        server_plugin_service,
         vector_service,
         tokenization_service,
         stable_diffusion_service,

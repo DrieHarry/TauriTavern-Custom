@@ -186,6 +186,72 @@ impl RequestProxySettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerPluginHostMode {
+    #[default]
+    Local,
+    Remote,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ServerPluginsSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub mode: ServerPluginHostMode,
+    /// Optional path to a Node.js executable for `Local` mode; empty uses `"node"` on `PATH`.
+    #[serde(default)]
+    pub node_path: String,
+    /// Base URL of a remote SillyTavern server plugin host for `Remote` mode.
+    #[serde(default)]
+    pub remote_url: String,
+}
+
+impl ServerPluginsSettings {
+    pub fn normalized(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            mode: self.mode,
+            node_path: self.node_path.trim().to_string(),
+            remote_url: self.remote_url.trim().trim_end_matches('/').to_string(),
+        }
+    }
+
+    pub fn remote_base_url(&self) -> Result<Option<Url>, DomainError> {
+        if !self.enabled || self.mode != ServerPluginHostMode::Remote {
+            return Ok(None);
+        }
+
+        let raw = self.remote_url.trim();
+        if raw.is_empty() {
+            return Err(DomainError::InvalidData(
+                "Server plugin host URL is required".to_string(),
+            ));
+        }
+
+        let url = Url::parse(raw).map_err(|error| {
+            DomainError::InvalidData(format!("Invalid server plugin host URL: {error}"))
+        })?;
+        if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+            return Err(DomainError::InvalidData(
+                "Server plugin host URL must use http or https with a host".to_string(),
+            ));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(DomainError::InvalidData(
+                "Server plugin host URL must not include credentials".to_string(),
+            ));
+        }
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(DomainError::InvalidData(
+                "Server plugin host URL must not include a query or fragment".to_string(),
+            ));
+        }
+        Ok(Some(url))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DevLoggingSettings {
     #[serde(default)]
@@ -388,6 +454,8 @@ pub struct TauriTavernSettings {
     #[serde(default)]
     pub request_proxy: RequestProxySettings,
     #[serde(default)]
+    pub server_plugins: ServerPluginsSettings,
+    #[serde(default)]
     pub allow_keys_exposure: bool,
     /// When enabled, `/thumbnail?type=avatar|persona` serves original images instead of
     /// cached/generated thumbnails. Background thumbnails are intentionally unaffected.
@@ -425,6 +493,7 @@ impl Default for TauriTavernSettings {
             close_to_tray_on_close: default_close_to_tray_on_close(),
             generation_notifications_enabled: default_generation_notifications_enabled(),
             request_proxy: RequestProxySettings::default(),
+            server_plugins: ServerPluginsSettings::default(),
             allow_keys_exposure: false,
             avatar_persona_original_images_enabled: default_avatar_persona_original_images_enabled(
             ),
@@ -584,5 +653,42 @@ mod tests {
         assert!(AgentRunRetentionSettings::is_valid_full_retention(20, 100));
         assert!(AgentRunRetentionSettings::is_valid_full_retention(0, 0));
         assert!(!AgentRunRetentionSettings::is_valid_full_retention(21, 20));
+    }
+
+    #[test]
+    fn server_plugin_settings_validate_remote_urls_and_default_disabled() {
+        use super::{ServerPluginHostMode, ServerPluginsSettings};
+
+        let defaults = TauriTavernSettings::from_json_value_with_compat(serde_json::json!({}))
+            .expect("parse empty settings");
+        assert!(!defaults.server_plugins.enabled);
+        assert_eq!(defaults.server_plugins.mode, ServerPluginHostMode::Local);
+
+        let remote_ok = ServerPluginsSettings {
+            enabled: true,
+            mode: ServerPluginHostMode::Remote,
+            node_path: String::new(),
+            remote_url: " http://127.0.0.1:8123/ ".to_string(),
+        };
+        assert_eq!(
+            remote_ok.remote_base_url().unwrap().unwrap().as_str(),
+            "http://127.0.0.1:8123/"
+        );
+
+        for invalid in [
+            "",
+            "ftp://127.0.0.1:8123",
+            "http://user:pass@127.0.0.1:8123",
+            "http://127.0.0.1:8123?token=1",
+            "http://127.0.0.1:8123#frag",
+        ] {
+            let bad = ServerPluginsSettings {
+                enabled: true,
+                mode: ServerPluginHostMode::Remote,
+                node_path: String::new(),
+                remote_url: invalid.to_string(),
+            };
+            assert!(bad.remote_base_url().is_err(), "{invalid}");
+        }
     }
 }

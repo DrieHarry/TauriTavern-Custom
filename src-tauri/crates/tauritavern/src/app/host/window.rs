@@ -13,6 +13,7 @@ use tauri::Manager;
 #[cfg(desktop)]
 use tauri_plugin_opener::OpenerExt;
 use tt_application::services::host_resource_service::HostResourceService;
+use tt_application::services::server_plugin_service::ServerPluginService;
 
 const SAME_ORIGIN_WINDOW_BRIDGE_SCRIPT: &str =
     include_str!("../../../../../../src/tauri/main/compat/same-origin-window-bridge.js");
@@ -72,6 +73,7 @@ fn attach_desktop_new_window_handler<'a>(
     builder: tauri::webview::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
     app_handle: tauri::AppHandle,
     host_resource_service: Arc<HostResourceService>,
+    server_plugin_service: Arc<ServerPluginService>,
 ) -> tauri::webview::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
     // `window.open()` semantics belong to the host/runtime boundary. Keep
     // same-origin extension windows and OAuth-style popups in-app to preserve
@@ -87,6 +89,7 @@ fn attach_desktop_new_window_handler<'a>(
             NewWindowAction::InAppSameOrigin => {
                 let label = format!("child-{}", uuid::Uuid::new_v4());
                 let resource_service = Arc::clone(&host_resource_service);
+                let plugin_service = Arc::clone(&server_plugin_service);
                 let mut child = tauri::WebviewWindowBuilder::new(
                     &app_handle,
                     label,
@@ -98,6 +101,7 @@ fn attach_desktop_new_window_handler<'a>(
                 .on_web_resource_request(move |request, response| {
                     handle_tauri_web_resource_request(
                         resource_service.as_ref(),
+                        Some(&plugin_service),
                         &request,
                         response,
                     );
@@ -119,6 +123,7 @@ fn attach_desktop_new_window_handler<'a>(
                     child,
                     app_handle.clone(),
                     Arc::clone(&host_resource_service),
+                    Arc::clone(&server_plugin_service),
                 );
 
                 match child.build() {
@@ -205,6 +210,7 @@ pub(super) fn install_window_state_plugin(
 pub(super) fn create_main_window(
     app: &mut tauri::App,
     host_resource_service: Arc<HostResourceService>,
+    server_plugin_service: Arc<ServerPluginService>,
 ) -> Result<tauri::webview::WebviewWindow, Box<dyn std::error::Error>> {
     // tauri.conf.json sets `create = false`; the host creates the main window
     // manually so web-resource interception and platform policy are attached
@@ -219,6 +225,8 @@ pub(super) fn create_main_window(
 
     #[cfg(desktop)]
     let child_host_resource_service = Arc::clone(&host_resource_service);
+    #[cfg(desktop)]
+    let child_server_plugin_service = Arc::clone(&server_plugin_service);
 
     let builder = tauri::webview::WebviewWindowBuilder::from_config(app.handle(), window_config)?
         .initialization_script(crate::platform::identity::initialization_script())
@@ -227,7 +235,12 @@ pub(super) fn create_main_window(
         // can keep using HTTP-like paths for extensions, thumbnails, and user
         // data assets.
         .on_web_resource_request(move |request, response| {
-            handle_tauri_web_resource_request(host_resource_service.as_ref(), &request, response);
+            handle_tauri_web_resource_request(
+                host_resource_service.as_ref(),
+                Some(&server_plugin_service),
+                &request,
+                response,
+            );
         });
 
     #[cfg(desktop)]
@@ -239,6 +252,7 @@ pub(super) fn create_main_window(
             builder,
             app.handle().clone(),
             child_host_resource_service,
+            child_server_plugin_service,
         )
     };
 

@@ -163,9 +163,17 @@ Host Resource 只校验浏览器 URL 的路径段，不禁止 data root 内部 s
 - `.git`、`.Git` 等名称按普通路径段接受；不要与 `.` / `..` 混同
 - 只允许 third-party 前缀内的文件级读取，不提供目录浏览
 
-## 5. 当前明确不支持或不承诺的内容
+## 5. 服务器插件兼容与边界
 
-- 不支持 SillyTavern 的 Node-only backend plugins
+SillyTavern 服务器插件（`/api/plugins/<plugin-id>/*`）为默认关闭的 opt-in 能力，可在 TauriTavern Settings 的 **System → Server Plugins** 中经原生授权框开启：
+
+- 桌面端默认使用受管本地 Node.js 宿主（`default/server-plugins/server-plugin-host.mjs`，零外部 npm 依赖），从 `<data_root>/plugins` 发现并加载 ESM/CJS 插件，提供兼容 Express 4 的 `Router`、`req.user.profile`、`req.user.directories` 与退出钩子 `exit()`；本地宿主仅绑定 `127.0.0.1` 随机端口并校验每次启动生成的 `X-TauriTavern-Plugin-Secret`，且随应用退出或 stdin 关闭自动清理进程。
+- 桌面端与移动端（Android/iOS/OHOS）均可切换为 **Remote Host** 模式，将 `/api/plugins/*` 转发到独立运行的 `server-plugin-host.mjs`（例如 Android Termux 或局域网 PC）或 SillyTavern 服务器，并受 Custom Endpoint 授权与 `HttpClientPool` 路由约束保护。
+- JS `fetch()`/`$.ajax()` 请求经 `src/tauri/main/routes/server-plugin-routes.js` -> `send_server_plugin_request` 转发；`<img src="/api/plugins/...">` 等原生 `GET`/`HEAD` 子资源在生产态经 `on_web_resource_request`（主窗口与同源子窗口一致）、在桌面开发态经 `/tt-ext-sw.js` -> `tt-ext` 协议转发，统一汇聚到 `ServerPluginService`。未启用时返回真实 `404`，不回退到 `index.html`。
+
+当前明确不支持或不承诺的内容：
+
+- 移动端不支持应用内拉起本地 Node.js 进程（需通过 Remote Host 连接 Termux 或外部插件宿主）
 - 不提供通用“前端伪静态服务器”或任意文件读取能力
 - 不支持 private auth、SSH、credential helper、Git hook/external filter/LFS/submodule执行或递归 clone
 - 不支持 gitfile/linked worktree、外部 common dir、外部 `core.worktree` 等非本地 Git 布局；管理操作会 fail-fast 并要求重新安装，不自动修复或读取 stale JSON fallback

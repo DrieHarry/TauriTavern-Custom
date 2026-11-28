@@ -253,6 +253,8 @@ ESM `/scripts/secrets.js` 的 `writeSecret`、`deleteSecret`、`readSecretState`
 
 `/proxy/<URL>` 是上游的 CORS 代理。`<URL>` 可以直接拼接，也可以先经 `encodeURIComponent` 编码，宿主解码一次。指向宿主自身来源的循环请求直接返回 `400`，不弹授权框也不发网络请求。宿主用页面设置的方法、请求头和正文字节请求目标，只去掉宿主自己的 `X-CSRF-Token`；若响应带有 `gzip`/`deflate`/`br`/`zstd` 压缩则流式解压并移除对应的 `Content-Encoding`/`Content-Length` 头，其余状态码、响应头和正文原样返回，正文边到达边读取。目标与每一跳重定向的来源首次使用时均询问用户（最多 5 跳，跨源重定向自动去除 `Authorization`/`Proxy-Authorization`/`Cookie`，见[用户端点授权](CurrentState/UserEndpointAccess.md#授权与传输)）。与上游不同：直接拼接时保留查询串，正文二进制安全，不把 401 改成 400，转发响应头。
 
+`/api/plugins/<plugin-id>/*` 是上游 SillyTavern 服务器插件路由。默认关闭，关闭时按常规未实现 `/api/*` 端点返回 `404`。在 TauriTavern Settings 中经原生确认框启用后：桌面端可通过受管本地 Node.js 宿主运行 `<data_root>/plugins` 中的插件（仅监听 `127.0.0.1` 随机端口并校验每次启动生成的密钥头，退出时触发插件 `exit()` 钩子）；移动端与桌面端均可配置远端插件宿主 URL（例如 Android Termux 或局域网 PC 运行的同源 `server-plugin-host.mjs` 或 SillyTavern 服务器，遵循[用户端点授权](CurrentState/UserEndpointAccess.md#授权与传输)）。JS `fetch()`/`$.ajax()` 与 `<img src="/api/plugins/...">` 等浏览器原生 `GET`/`HEAD` 子资源经由同一 `ServerPluginService` 链路转发，正文二进制安全且支持流式解压。
+
 `/api/characters/delete` 只删除角色和请求删除的聊天，不删除世界书。界面删卡时如何清理世界书，见[角色世界书](CurrentState/CharacterIdentityContract.md#10-角色世界书)。
 
 第一方聊天读写直连内部 transport，不产生兼容路由的 Fetch 请求；外部观察应使用既有业务事件。`/api/chats/get`、`/api/chats/group/get`、`/api/chats/save`、`/api/chats/group/save` 仍供扩展调用。保存成功为 `200 { ok: true }`；integrity 冲突按错误码识别，返回 `400 { error: 'integrity' }`。

@@ -7,6 +7,7 @@ use tauri::http::header::{
 
 use crate::presentation::web_resources::tauri_resource_adapter::{
     apply_host_resource_response, serve_dev_protocol_resource_from_app,
+    serve_dev_server_plugin_from_app,
 };
 
 const DEV_ALLOWED_METHODS: &str = "GET, HEAD, OPTIONS";
@@ -36,6 +37,17 @@ pub fn handle_dev_protocol_request<R: tauri::Runtime>(
 ) -> tauri::http::Response<Cow<'static, [u8]>> {
     let mut response = dev_protocol_response(Cow::Owned(Vec::new()));
     let host_response = serve_dev_protocol_resource_from_app(app_handle, &request);
+    apply_host_resource_response(&mut response, host_response);
+    response
+}
+
+#[cfg(any(dev, debug_assertions))]
+pub async fn handle_dev_server_plugin_request<R: tauri::Runtime>(
+    app_handle: &tauri::AppHandle<R>,
+    request: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Cow<'static, [u8]>> {
+    let mut response = dev_protocol_response(Cow::Owned(Vec::new()));
+    let host_response = serve_dev_server_plugin_from_app(app_handle, &request).await;
     apply_host_resource_response(&mut response, host_response);
     response
 }

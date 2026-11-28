@@ -66,6 +66,12 @@
       "enabled": false,
       "url": ""
     },
+    "server_plugins": {
+      "enabled": false,
+      "mode": "local",
+      "node_path": "",
+      "remote_url": ""
+    },
     "updates": {
       "channel": null,
       "dismissed_release_token": null,

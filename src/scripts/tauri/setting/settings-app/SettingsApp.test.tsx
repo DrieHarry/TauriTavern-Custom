@@ -35,6 +35,7 @@ function close(handle: SettingsHandle): void {
 type ValuesOverrides = {
     chatBackups?: Partial<SettingsValues['chatBackups']>;
     requestProxy?: Partial<SettingsValues['requestProxy']>;
+    serverPlugins?: Partial<SettingsValues['serverPlugins']>;
     dynamicTheme?: Partial<SettingsValues['dynamicTheme']>;
 };
 
@@ -57,6 +58,13 @@ function createValues(overrides: ValuesOverrides = {}): SettingsValues {
         closeToTrayOnClose: false,
         generationNotificationsEnabled: true,
         requestProxy: { enabled: false, url: '', bypass: [], ...overrides.requestProxy },
+        serverPlugins: {
+            enabled: false,
+            mode: 'local',
+            nodePath: '',
+            remoteUrl: '',
+            ...overrides.serverPlugins,
+        },
         allowKeysExposure: false,
         avatarPersonaOriginalImagesEnabled: false,
         oledBackgroundEnabled: false,
@@ -77,6 +85,7 @@ function createActions(overrides: Partial<SettingsActions> = {}): SettingsAction
     return {
         chooseDataRoot: () => Promise.resolve(null),
         setKeysExposure: () => Promise.resolve(null),
+        reloadServerPlugins: () => Promise.resolve(null),
         chooseWallpaper: () => Promise.resolve(null),
         showHelp: () => Promise.resolve(),
         manageQuickAccess: () => Promise.resolve(),
@@ -97,6 +106,7 @@ function createOptions(overrides: Partial<SettingsMountOptions> = {}): SettingsM
                 lanSyncAllowed: true,
                 supportsCloseToTrayOnClose: true,
                 supportsDataRootSelection: true,
+                supportsLocalServerPlugins: true,
                 backgroundShowsProgressUi: false,
             },
             values: createValues(),
@@ -107,6 +117,7 @@ function createOptions(overrides: Partial<SettingsMountOptions> = {}): SettingsM
                 migrationError: '',
             },
             chatBackupStorageStats: null,
+            serverPluginStatus: null,
         },
         themeOptions: [
             { value: 'Default', label: 'Default' },
@@ -250,6 +261,7 @@ test('iOS proxy repair path: an enabled proxy can be disabled but not re-enabled
         lanSyncAllowed: false,
         supportsCloseToTrayOnClose: false,
         supportsDataRootSelection: false,
+        supportsLocalServerPlugins: false,
         backgroundShowsProgressUi: false,
     };
     options.viewModel.values = createValues({
@@ -363,4 +375,44 @@ test('the keys exposure switch shows only what the host stored', async () => {
     expect(toggle.checked).toBe(true);
     expect(toggle.disabled).toBe(false);
     expect(requested).toEqual([true, true]);
+});
+
+test('server plugins switches mobile hosts to remote mode and reflects reloaded plugin status', async () => {
+    const user = userEvent.setup();
+    const options = createOptions({
+        actions: createActions({
+            reloadServerPlugins: () => Promise.resolve({
+                enabled: true,
+                supportsLocalRuntime: false,
+                mode: 'remote',
+                state: 'remote_ready',
+                pluginsDir: '',
+                endpoint: 'http://127.0.0.1:8123',
+                plugins: [{ id: 'cl-helper', name: 'Character Library Helper' }],
+                loadErrors: [],
+            }),
+        }),
+    });
+    options.viewModel.capabilities.supportsLocalServerPlugins = false;
+    options.viewModel.serverPluginStatus = {
+        enabled: true,
+        supportsLocalRuntime: false,
+        mode: 'remote',
+        state: 'remote_ready',
+        pluginsDir: '',
+        endpoint: 'http://127.0.0.1:8123',
+        plugins: [],
+        loadErrors: [],
+    };
+    const { container, handle } = mountApp(options);
+    const details = disclosure(container, 'Server Plugins');
+    act(() => { details.open = true; });
+
+    expect(within(container).queryByRole('combobox', { name: 'Server Plugin Host Mode' })).toBeNull();
+    await user.click(within(container).getByRole('checkbox', { name: 'Enable Server Plugins' }));
+    expect(handle.getDraft().serverPlugins.enabled).toBe(true);
+    expect(handle.getDraft().serverPlugins.mode).toBe('remote');
+
+    await user.click(within(container).getByRole('button', { name: 'Reload Plugins' }));
+    expect(container.textContent).toContain('Loaded: cl-helper');
 });

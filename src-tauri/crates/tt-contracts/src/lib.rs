@@ -13,6 +13,7 @@ pub mod observability;
 pub mod provider_metadata;
 pub mod range;
 pub mod safe_mode;
+pub mod server_plugins;
 pub mod settings;
 pub mod sync;
 pub mod sync_automation;

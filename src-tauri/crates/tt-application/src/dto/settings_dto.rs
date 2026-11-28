@@ -3,7 +3,8 @@ use tt_domain::json_document::JsonDocument;
 use tt_domain::models::settings::{
     AgentRunRetentionSettings, AgentSettings, AppUpdateSettings, ChatBackupSettings,
     ClaudeModelSettings, DevLoggingSettings, DynamicThemeSettings, ModelSettings, PromptCacheTtl,
-    RequestProxySettings, SettingsSnapshot, TauriTavernSettings,
+    RequestProxySettings, ServerPluginHostMode, ServerPluginsSettings, SettingsSnapshot,
+    TauriTavernSettings,
 };
 use tt_domain::models::update::UpdateChannel;
 
@@ -20,6 +21,7 @@ pub struct TauriTavernSettingsDto {
     pub close_to_tray_on_close: bool,
     pub generation_notifications_enabled: bool,
     pub request_proxy: RequestProxySettingsDto,
+    pub server_plugins: ServerPluginsSettingsDto,
     pub allow_keys_exposure: bool,
     pub avatar_persona_original_images_enabled: bool,
     pub dev: DevLoggingSettingsDto,
@@ -144,6 +146,18 @@ pub struct RequestProxySettingsDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerPluginsSettingsDto {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub mode: ServerPluginHostMode,
+    #[serde(default)]
+    pub node_path: String,
+    #[serde(default)]
+    pub remote_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClaudeModelSettingsDto {
     pub prompt_cache_ttl: PromptCacheTtl,
 }
@@ -237,6 +251,7 @@ impl From<TauriTavernSettings> for TauriTavernSettingsDto {
             close_to_tray_on_close: settings.close_to_tray_on_close,
             generation_notifications_enabled: settings.generation_notifications_enabled,
             request_proxy: RequestProxySettingsDto::from(settings.request_proxy),
+            server_plugins: ServerPluginsSettingsDto::from(settings.server_plugins),
             allow_keys_exposure: settings.allow_keys_exposure,
             avatar_persona_original_images_enabled: settings.avatar_persona_original_images_enabled,
             dev: DevLoggingSettingsDto::from(settings.dev),
@@ -302,6 +317,28 @@ impl From<RequestProxySettingsDto> for RequestProxySettings {
             enabled: dto.enabled,
             url: dto.url,
             bypass: dto.bypass,
+        }
+    }
+}
+
+impl From<ServerPluginsSettings> for ServerPluginsSettingsDto {
+    fn from(settings: ServerPluginsSettings) -> Self {
+        Self {
+            enabled: settings.enabled,
+            mode: settings.mode,
+            node_path: settings.node_path,
+            remote_url: settings.remote_url,
+        }
+    }
+}
+
+impl From<ServerPluginsSettingsDto> for ServerPluginsSettings {
+    fn from(dto: ServerPluginsSettingsDto) -> Self {
+        Self {
+            enabled: dto.enabled,
+            mode: dto.mode,
+            node_path: dto.node_path,
+            remote_url: dto.remote_url,
         }
     }
 }

@@ -34,6 +34,7 @@ pub const GIT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 pub const CORS_PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const SERVER_PLUGIN_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HttpClientProfile {
@@ -51,6 +52,7 @@ pub enum HttpClientProfile {
     Tts,
     Mcp,
     CorsProxy,
+    ServerPluginLocal,
 }
 
 #[derive(Clone, Default)]
@@ -214,7 +216,9 @@ impl HttpClientPool {
                     return Ok((client.clone(), state.revision));
                 }
 
-                let proxy = if user_endpoint_route == Some(UserEndpointRoute::Direct) {
+                let proxy = if profile == HttpClientProfile::ServerPluginLocal
+                    || user_endpoint_route == Some(UserEndpointRoute::Direct)
+                {
                     None
                 } else {
                     state.proxy.configured()?
@@ -365,15 +369,19 @@ fn build_profile_client(
         HttpClientProfile::Mcp => builder.connect_timeout(MCP_CONNECT_TIMEOUT),
         // A proxied body streams for as long as the target keeps sending.
         HttpClientProfile::CorsProxy => builder.connect_timeout(CORS_PROXY_CONNECT_TIMEOUT),
+        HttpClientProfile::ServerPluginLocal => {
+            builder.connect_timeout(SERVER_PLUGIN_CONNECT_TIMEOUT)
+        }
     };
 
     builder = match (profile, user_endpoint_route) {
         // Download and CorsProxy callers follow redirects themselves, so each URL can be
-        // allowed before it is requested; the other two never follow them. A user endpoint
+        // allowed before it is requested; the other three never follow them. A user endpoint
         // only narrows redirects.
         (
             HttpClientProfile::Download
             | HttpClientProfile::CorsProxy
+            | HttpClientProfile::ServerPluginLocal
             | HttpClientProfile::ProviderAuthentication
             | HttpClientProfile::Mcp,
             _,

@@ -102,14 +102,30 @@ pub(super) async fn start_backend(app: &App<MockRuntime>, root: &Path) -> Result
     app.manage(Arc::new(SafeMode::register_launch(&runtime_paths.app_root)));
     let startup_profile =
         StartupProfile::load(&runtime_paths.data_root).map_err(|error| error.to_string())?;
+    let http_client_pool = Arc::new(HttpClientPool::new(crate::product::USER_AGENT));
+    let server_plugin_service = Arc::new(
+        tt_application::services::server_plugin_service::ServerPluginService::new(Arc::new(
+            tt_adapter_provider_http::HttpServerPluginRuntime::new(
+                Arc::clone(&http_client_pool),
+                false,
+                runtime_paths.data_root.clone(),
+                runtime_paths
+                    .app_root
+                    .join("runtime")
+                    .join("server-plugin-host.mjs"),
+                Vec::new(),
+            ),
+        )),
+    );
     let environment = HostEnvironment {
-        http_client_pool: Arc::new(HttpClientPool::new(crate::product::USER_AGENT)),
+        http_client_pool,
         page_generation: Arc::new(PageGeneration::default()),
         llm_api_log_store: Arc::new(LlmApiLogStore::new(
             app.handle().clone(),
             runtime_paths.log_root.clone(),
         )),
         agent_extension_tools: Arc::new(AgentExtensionTools::default()),
+        server_plugin_service,
         bundled_resources: app.state::<Arc<RepositoryResources>>().inner().clone(),
         generation_background_runtime: None,
         data_archive_file_gateway: Arc::new(Detached),

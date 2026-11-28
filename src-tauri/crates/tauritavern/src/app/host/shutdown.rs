@@ -94,5 +94,20 @@ pub(super) fn handle_run_event(app_handle: &tauri::AppHandle, event: tauri::RunE
                 tracing::warn!("Failed to shut down LAN Sync cleanly: {}", error);
             }
         });
+
+        let server_plugin_service = state.services.server_plugin_service.clone();
+        if matches!(event, tauri::RunEvent::Exit) {
+            tauri::async_runtime::block_on(async move {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(4),
+                    server_plugin_service.shutdown(),
+                )
+                .await;
+            });
+        } else {
+            tauri::async_runtime::spawn(async move {
+                server_plugin_service.shutdown().await;
+            });
+        }
     }
 }

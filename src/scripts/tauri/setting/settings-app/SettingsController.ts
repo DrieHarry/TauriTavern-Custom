@@ -1,6 +1,7 @@
 import {
     createSettingsDraft,
     type ChatBackupStorageStats,
+    type ServerPluginStatus,
     type SettingsDraft,
     type SettingsValues,
 } from './SettingsContract';
@@ -17,6 +18,7 @@ import {
 export type SettingsSnapshot = {
     draft: SettingsDraft;
     chatBackupStorageStats: ChatBackupStorageStats | null;
+    serverPluginStatus: ServerPluginStatus | null;
 };
 
 export type SettingsController = {
@@ -26,20 +28,25 @@ export type SettingsController = {
     updateDraft: <K extends keyof SettingsDraft>(field: K, value: SettingsDraft[K]) => void;
     patchChatBackups: (patch: Partial<SettingsDraft['chatBackups']>) => void;
     patchRequestProxy: (patch: Partial<SettingsDraft['requestProxy']>) => void;
+    patchServerPlugins: (patch: Partial<SettingsDraft['serverPlugins']>) => void;
     patchDynamicTheme: (patch: Partial<SettingsDraft['dynamicTheme']>) => void;
     setChatBackupStorageStats: (stats: ChatBackupStorageStats | null) => void;
+    setServerPluginStatus: (status: ServerPluginStatus | null) => void;
 };
 
 export function createSettingsController({
     values,
     chatBackupStorageStats,
+    serverPluginStatus,
 }: {
     values: SettingsValues;
     chatBackupStorageStats: ChatBackupStorageStats | null;
+    serverPluginStatus: ServerPluginStatus | null;
 }): SettingsController {
     let state: SettingsSnapshot = {
         draft: createSettingsDraft(values),
         chatBackupStorageStats,
+        serverPluginStatus,
     };
     const listeners = new Set<() => void>();
 
@@ -68,6 +75,7 @@ export function createSettingsController({
             ...draft,
             chatBackups: { ...draft.chatBackups },
             requestProxy: { ...draft.requestProxy },
+            serverPlugins: { ...draft.serverPlugins },
             dynamicTheme: { ...draft.dynamicTheme },
         };
     }
@@ -84,12 +92,20 @@ export function createSettingsController({
         setState({ draft: { ...state.draft, requestProxy: { ...state.draft.requestProxy, ...patch } } });
     }
 
+    function patchServerPlugins(patch: Partial<SettingsDraft['serverPlugins']>): void {
+        setState({ draft: { ...state.draft, serverPlugins: { ...state.draft.serverPlugins, ...patch } } });
+    }
+
     function patchDynamicTheme(patch: Partial<SettingsDraft['dynamicTheme']>): void {
         setState({ draft: { ...state.draft, dynamicTheme: { ...state.draft.dynamicTheme, ...patch } } });
     }
 
     function setChatBackupStorageStats(stats: ChatBackupStorageStats | null): void {
         setState({ chatBackupStorageStats: stats });
+    }
+
+    function setServerPluginStatus(status: ServerPluginStatus | null): void {
+        setState({ serverPluginStatus: status });
     }
 
     return {
@@ -99,7 +115,9 @@ export function createSettingsController({
         updateDraft,
         patchChatBackups,
         patchRequestProxy,
+        patchServerPlugins,
         patchDynamicTheme,
         setChatBackupStorageStats,
+        setServerPluginStatus,
     };
 }

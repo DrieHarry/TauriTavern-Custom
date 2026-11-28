@@ -16,7 +16,23 @@ export type SettingsCapabilities = {
     lanSyncAllowed: boolean;
     supportsCloseToTrayOnClose: boolean;
     supportsDataRootSelection: boolean;
+    supportsLocalServerPlugins: boolean;
     backgroundShowsProgressUi: boolean;
+};
+
+export type ServerPluginHostMode = 'local' | 'remote';
+
+export type ServerPluginStatus = {
+    enabled: boolean;
+    supportsLocalRuntime: boolean;
+    mode: string;
+    state: 'disabled' | 'starting' | 'running' | 'remote_ready' | 'error';
+    pluginsDir: string;
+    nodeVersion?: string | null;
+    endpoint?: string | null;
+    error?: string | null;
+    plugins: { id: string; name: string; description?: string | null; folder?: string | null }[];
+    loadErrors: { folder: string; error: string }[];
 };
 
 export type ChatBackupStorageStats = {
@@ -52,6 +68,12 @@ export type SettingsValues = {
         url: string;
         bypass: string[];
     };
+    serverPlugins: {
+        enabled: boolean;
+        mode: ServerPluginHostMode;
+        nodePath: string;
+        remoteUrl: string;
+    };
     allowKeysExposure: boolean;
     avatarPersonaOriginalImagesEnabled: boolean;
     oledBackgroundEnabled: boolean;
@@ -71,6 +93,7 @@ export type SettingsViewModel = {
     values: SettingsValues;
     dataRoot: SettingsDataRootState | null;
     chatBackupStorageStats?: ChatBackupStorageStats | null;
+    serverPluginStatus?: ServerPluginStatus | null;
 };
 
 // ── Options provided by the popup shell ─────────────────────────────────────
@@ -122,6 +145,12 @@ export type SettingsDraft = {
         url: string;
         bypass: string;
     };
+    serverPlugins: {
+        enabled: boolean;
+        mode: ServerPluginHostMode;
+        nodePath: string;
+        remoteUrl: string;
+    };
     avatarPersonaOriginalImagesEnabled: boolean;
     oledBackgroundEnabled: boolean;
     dynamicTheme: {
@@ -169,6 +198,12 @@ export function createSettingsDraft(values: SettingsValues): SettingsDraft {
             url: values.requestProxy.url,
             bypass: values.requestProxy.bypass.join('\n'),
         },
+        serverPlugins: {
+            enabled: values.serverPlugins.enabled,
+            mode: values.serverPlugins.mode,
+            nodePath: values.serverPlugins.nodePath,
+            remoteUrl: values.serverPlugins.remoteUrl,
+        },
         avatarPersonaOriginalImagesEnabled: values.avatarPersonaOriginalImagesEnabled,
         oledBackgroundEnabled: values.oledBackgroundEnabled,
         dynamicTheme: {
@@ -197,6 +232,7 @@ export type SettingsActions = {
     chooseDataRoot: () => Promise<string | null | undefined>;
     /** `false` is a saved value; `null`/`undefined` mean no change. */
     setKeysExposure: (allowed: boolean) => Promise<boolean | null | undefined>;
+    reloadServerPlugins: () => Promise<ServerPluginStatus | null | undefined>;
     chooseWallpaper: (request: { currentValue: string }) => Promise<string | null | undefined>;
     showHelp: (topicId: string) => Promise<unknown>;
     manageQuickAccess: () => Promise<unknown>;
@@ -219,6 +255,7 @@ export type SettingsMountOptions = {
 export type SettingsHandle = {
     getDraft: () => SettingsDraft;
     setChatBackupStorageStats: (stats: ChatBackupStorageStats | null) => void;
+    setServerPluginStatus: (status: ServerPluginStatus | null) => void;
     unmount: () => void;
 };
 
@@ -227,6 +264,7 @@ export type SettingsHandle = {
 const REQUIRED_ACTIONS = [
     'chooseDataRoot',
     'setKeysExposure',
+    'reloadServerPlugins',
     'chooseWallpaper',
     'showHelp',
     'manageQuickAccess',

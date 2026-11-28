@@ -128,6 +128,12 @@ export function createTauriTavernSettingsState(settings) {
             url: typeof settings.request_proxy?.url === 'string' ? settings.request_proxy.url : '',
             bypass: Array.isArray(settings.request_proxy?.bypass) ? settings.request_proxy.bypass : [],
         },
+        serverPlugins: {
+            enabled: Boolean(settings.server_plugins?.enabled),
+            mode: settings.server_plugins?.mode === 'remote' ? 'remote' : 'local',
+            nodePath: typeof settings.server_plugins?.node_path === 'string' ? settings.server_plugins.node_path : '',
+            remoteUrl: typeof settings.server_plugins?.remote_url === 'string' ? settings.server_plugins.remote_url : '',
+        },
         allowKeysExposure: Boolean(settings.allow_keys_exposure),
         avatarPersonaOriginalImagesEnabled,
         dynamicTheme: {

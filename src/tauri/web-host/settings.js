@@ -33,7 +33,12 @@ export function createSettings(store, loadDefaults) {
             const initial = await loadDefaults();
             const value = read(initial);
             // Not in the update DTO; each has its own command.
-            const { allow_keys_exposure: _keys, request_proxy: _proxy, ...options } = patch;
+            const {
+                allow_keys_exposure: _keys,
+                request_proxy: _proxy,
+                server_plugins: _serverPlugins,
+                ...options
+            } = patch;
             applyOptions(value, options, initial);
             store.save(value);
             return structuredClone(value);

@@ -1,14 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use tauri::http::StatusCode;
 use tauri::{Manager, ResourceId, State, WebviewWindow};
 use url::Url;
 
 use super::byte_reader_commands::ByteResource;
-use super::chunk_body::chunk_bytes_from_request;
+use super::chunk_body::{
+    chunk_bytes_from_request, decode_byte_string_headers, decode_json_header,
+    encode_byte_string_headers,
+};
 use crate::app::AppState;
 use crate::app::host::same_app_origin;
 use crate::presentation::commands::helpers::{log_command, map_command_error};
@@ -72,17 +74,8 @@ pub async fn send_cors_proxy_request(
 ) -> Result<CorsProxyResponseDto, CommandError> {
     log_command("send_cors_proxy_request");
 
-    let metadata = request_metadata(&request)?;
-    let headers = metadata
-        .headers
-        .into_iter()
-        .map(|(name, value)| {
-            let value = byte_string_bytes(&value).ok_or_else(|| {
-                CommandError::BadRequest(format!("Header {name} is not a ByteString"))
-            })?;
-            Ok((name, value))
-        })
-        .collect::<Result<_, CommandError>>()?;
+    let metadata: RequestMetadata = decode_json_header(&request, REQUEST_HEADER)?;
+    let headers = decode_byte_string_headers(metadata.headers)?;
     let dto = CorsProxyRequestDto {
         method: metadata.method,
         url: metadata.url,
@@ -111,40 +104,11 @@ pub async fn send_cors_proxy_request(
             .ok()
             .and_then(|status| status.canonical_reason())
             .unwrap_or_default(),
-        headers: response
-            .headers
-            .into_iter()
-            .map(|(name, value)| (name, byte_string(&value)))
-            .collect(),
+        headers: encode_byte_string_headers(response.headers),
         rid: response.body.map(|body| {
             window
                 .resources_table()
                 .add(ByteResource::new(body, READ_CHUNK_BYTES))
         }),
     })
-}
-
-fn request_metadata(request: &tauri::ipc::Request<'_>) -> Result<RequestMetadata, CommandError> {
-    let invalid = || CommandError::BadRequest(format!("Invalid {REQUEST_HEADER} header"));
-    let encoded = request
-        .headers()
-        .get(REQUEST_HEADER)
-        .ok_or_else(|| CommandError::BadRequest(format!("Missing {REQUEST_HEADER} header")))?
-        .to_str()
-        .map_err(|_| invalid())?;
-    let json = percent_decode_str(encoded)
-        .decode_utf8()
-        .map_err(|_| invalid())?;
-    serde_json::from_str(&json).map_err(|_| invalid())
-}
-
-fn byte_string_bytes(value: &str) -> Option<Vec<u8>> {
-    value
-        .chars()
-        .map(|character| u8::try_from(character).ok())
-        .collect()
-}
-
-fn byte_string(bytes: &[u8]) -> String {
-    bytes.iter().copied().map(char::from).collect()
 }

@@ -52,6 +52,7 @@ pub mod safe_mode_service;
 pub mod searxng_search_service;
 pub mod secret_service;
 mod selected_secret;
+pub mod server_plugin_service;
 pub mod settings_service;
 pub mod skill_service;
 pub mod sprite_service;

@@ -1,10 +1,11 @@
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { getCurrentLocale, translate } from '../../../i18n.js';
-import { invoke, pickDataRoot, updateTauriTavernSettings } from '../../../../tauri-bridge.js';
+import { invoke, pickDataRoot, reloadServerPlugins, updateTauriTavernSettings } from '../../../../tauri-bridge.js';
 import { isCommandCancelled } from '../../../util/command-error-utils.js';
 import { runTaskOrPopup, showErrorPopup } from './popup-utils.js';
 import {
     loadChatBackupStorageStats,
+    loadServerPluginStatus,
     loadTauriTavernSettingsViewModel,
 } from './settings-view-model.js';
 import { buildTauriTavernSettingsUpdate } from './settings-patch.js';
@@ -449,10 +450,22 @@ async function setRequestProxy(settings) {
     }
 }
 
+async function setServerPlugins(settings) {
+    try {
+        return await invoke('set_server_plugins', { settings, locale: getCurrentLocale() });
+    } catch (error) {
+        if (isCommandCancelled(error)) {
+            return null;
+        }
+        throw error;
+    }
+}
+
 function createSettingsActions(backgroundOptions) {
     return {
         chooseDataRoot: () => runTaskOrPopup(chooseDataRoot),
         setKeysExposure: (allowed) => runTaskOrPopup(() => setKeysExposure(allowed)),
+        reloadServerPlugins: () => runTaskOrPopup(() => reloadServerPlugins()),
         chooseWallpaper: (request) => runTaskOrPopup(() => chooseWallpaper(backgroundOptions, request)),
         showHelp: (topicId) => runTaskOrPopup(() => showHelpTopic(topicId)),
         manageQuickAccess: () => runTaskOrPopup(async () => {
@@ -542,6 +555,23 @@ export async function openTauriTavernSettingsPopup() {
                         stored = { ...stored, requestProxy: update.requestProxy };
                     }
 
+                    if (update.serverPlugins) {
+                        const status = await setServerPlugins(update.serverPlugins);
+                        if (!status) {
+                            return false;
+                        }
+                        appHandle.setServerPluginStatus(status);
+                        stored = {
+                            ...stored,
+                            serverPlugins: {
+                                enabled: update.serverPlugins.enabled,
+                                mode: update.serverPlugins.mode,
+                                nodePath: update.serverPlugins.node_path,
+                                remoteUrl: update.serverPlugins.remote_url,
+                            },
+                        };
+                    }
+
                     if (update.hasChanges) {
                         const updatedSettings = await updateTauriTavernSettings(update.patch);
                         savedUpdate = { update, updatedSettings };
@@ -568,6 +598,9 @@ export async function openTauriTavernSettingsPopup() {
                 .then(appHandle.setChatBackupStorageStats)
                 .catch(error => console.warn('Chat backup storage stats are unavailable:', error));
         }
+        void loadServerPluginStatus()
+            .then(appHandle.setServerPluginStatus)
+            .catch(error => console.warn('Server plugin status is unavailable:', error));
 
         const result = await popupPromise;
 

@@ -415,6 +415,11 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         super::searxng_search_commands::search_searxng,
         // CORS proxy compatibility
         super::cors_proxy_commands::send_cors_proxy_request,
+        // Server plugins compatibility
+        super::server_plugin_commands::send_server_plugin_request,
+        super::server_plugin_commands::get_server_plugin_status,
+        super::server_plugin_commands::set_server_plugins,
+        super::server_plugin_commands::reload_server_plugins,
         // Stable diffusion (local chain) commands
         super::stable_diffusion_commands::sd_handle,
         super::stable_diffusion_commands::cancel_sd_request,

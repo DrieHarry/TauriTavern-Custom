@@ -1,12 +1,56 @@
 use std::borrow::Cow;
 
 use base64::Engine;
+use percent_encoding::percent_decode_str;
+use serde::de::DeserializeOwned;
 use tauri::ipc::InvokeBody;
 
 use crate::presentation::errors::CommandError;
 
 const CHUNK_ENCODING_BASE64: &str = "base64";
 const HEADER_CHUNK_ENCODING: &str = "chunk-encoding";
+
+pub(super) fn decode_json_header<T: DeserializeOwned>(
+    request: &tauri::ipc::Request<'_>,
+    header_name: &str,
+) -> Result<T, CommandError> {
+    let invalid = || CommandError::BadRequest(format!("Invalid {header_name} header"));
+    let encoded = request
+        .headers()
+        .get(header_name)
+        .ok_or_else(|| CommandError::BadRequest(format!("Missing {header_name} header")))?
+        .to_str()
+        .map_err(|_| invalid())?;
+    let json = percent_decode_str(encoded)
+        .decode_utf8()
+        .map_err(|_| invalid())?;
+    serde_json::from_str(&json).map_err(|_| invalid())
+}
+
+pub(super) fn decode_byte_string_headers(
+    headers: Vec<(String, String)>,
+) -> Result<Vec<(String, Vec<u8>)>, CommandError> {
+    headers
+        .into_iter()
+        .map(|(name, value)| {
+            let bytes = value
+                .chars()
+                .map(|character| u8::try_from(character).ok())
+                .collect::<Option<Vec<u8>>>()
+                .ok_or_else(|| {
+                    CommandError::BadRequest(format!("Header {name} is not a ByteString"))
+                })?;
+            Ok((name, bytes))
+        })
+        .collect()
+}
+
+pub(super) fn encode_byte_string_headers(headers: Vec<(String, Vec<u8>)>) -> Vec<(String, String)> {
+    headers
+        .into_iter()
+        .map(|(name, value)| (name, value.into_iter().map(char::from).collect()))
+        .collect()
+}
 
 pub(super) fn commit_headers<'a>(
     request: &'a tauri::ipc::Request<'_>,
