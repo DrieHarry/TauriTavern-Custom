@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::user_endpoint_access::UserEndpointAuthorizer;
 use tt_domain::errors::DomainError;
 
 #[derive(Debug, Clone)]
@@ -15,6 +16,7 @@ pub struct SdRouteRequest {
 pub enum SdRouteCredentials {
     None,
     WorkersAi { api_key: String },
+    OpenAiCompat { api_key: Option<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,7 @@ pub trait StableDiffusionRepository: Send + Sync {
     async fn handle(
         &self,
         request: SdRouteRequest,
+        authorizer: &dyn UserEndpointAuthorizer,
         cancel: watch::Receiver<bool>,
     ) -> Result<SdRouteResponse, DomainError>;
 }

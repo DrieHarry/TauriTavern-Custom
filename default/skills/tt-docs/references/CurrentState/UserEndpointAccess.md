@@ -2,7 +2,7 @@
 
 ## 边界
 
-用户端点是目的地由页面或页面可写的配置决定的原生出站请求，并且请求会带上宿主密钥、把响应交回页面，或者发出 WebView 自己发不了的请求，例如 `custom_url`、`reverse_proxy`、CORS 代理 `/proxy/<URL>`、远端服务器插件宿主（`/api/plugins/*` Remote 模式）、自托管服务地址与 MCP 服务器。每个来源由用户在[原生对话框](../FrontendGuide.md#22-原生能力)里授权一次，公网、局域网、loopback、LAN hostname 与代理软件的 Fake IP 适用同一规则。授权不区分扩展，授权后同一 WebView 里的代码都能使用该端点。
+用户端点是目的地由页面或页面可写的配置决定的原生出站请求，并且请求会带上宿主密钥、把响应交回页面，或者发出 WebView 自己发不了的请求，例如 `custom_url`、`reverse_proxy`、CORS 代理 `/proxy/<URL>`、远端服务器插件宿主（`/api/plugins/*` Remote 模式）、图像生成自定义端点（含 OpenAI-Compatible 图像生成及其返回的远端图片下载）、自托管服务地址与 MCP 服务器。每个来源由用户在[原生对话框](../FrontendGuide.md#22-原生能力)里授权一次，公网、局域网、loopback、LAN hostname 与代理软件的 Fake IP 适用同一规则。授权不区分扩展，授权后同一 WebView 里的代码都能使用该端点。
 
 内置 provider 的地址不需要授权，包括自托管服务未配置时的默认地址。导入下载使用单独的[来源授权](#导入来源)。扩展 Git 远程只发 smart HTTP GET，内容不回到页面；保存图片的下载留在宿主。这两类都不是用户端点。
 
@@ -22,7 +22,7 @@
 - 命令在发送前询问。不经过命令的请求（Agent 的模型请求与 MCP 工具调用）不询问。
 - 请求经 `HttpClientPool::user_endpoint_client` 发送，pool 按每次请求的来源检查授权，未授权即拒绝。
 - 显式 loopback、RFC1918、IPv6 ULA 地址与 `localhost` 直连，其余遵循 Request Proxy 设置。授权与直连都不看 DNS 解析结果。
-- 重定向最多 5 次：常规用户端点只跟随同源；CORS 代理 `/proxy/<URL>` 逐跳检查目标来源（每一新来源同样需用户授权，跨源跳转剥离 `Authorization`/`Proxy-Authorization`/`Cookie`，并拒绝指向宿主自身来源的循环目标）；本身不跟随重定向的请求（MCP）仍不跟随。
+- 重定向最多 5 次：常规用户端点只跟随同源；CORS 代理 `/proxy/<URL>` 与 OpenAI-Compatible 图像生成返回的远端图片下载逐跳检查目标来源（每一新来源同样需用户授权，跨源剥离 `Authorization`，CORS 代理还剥离 `Proxy-Authorization`/`Cookie` 并拒绝指向宿主自身来源的循环目标）；本身不跟随重定向的请求（MCP）仍不跟随。
 
 ## 持久化
 

@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use tauri::WebviewWindow;
 use url::Url;
 
@@ -6,6 +7,20 @@ use crate::presentation::errors::CommandError;
 use tt_application::services::user_endpoint_access_service::UserEndpointAccessService;
 use tt_domain::errors::DomainError;
 use tt_domain::models::endpoint_url::http_origin;
+use tt_ports::user_endpoint_access::UserEndpointAuthorizer;
+
+pub(super) struct WindowUserEndpointAuthorizer<'a> {
+    pub locale: &'a str,
+    pub window: &'a WebviewWindow,
+    pub access_service: &'a UserEndpointAccessService,
+}
+
+#[async_trait]
+impl UserEndpointAuthorizer for WindowUserEndpointAuthorizer<'_> {
+    async fn allow(&self, url: &Url) -> Result<(), DomainError> {
+        allow_user_endpoint(url, self.locale, self.window, self.access_service).await
+    }
+}
 
 pub(super) async fn allow_user_endpoint(
     destination: &Url,

@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use tokio::time::{Duration, sleep};
 use url::Url;
 
+use crate::openai_compat_image;
 use crate::workers_ai_models::{fetch_workers_ai_models, workers_ai_model_name};
 use tt_adapter_http::{HttpClientPool, HttpClientProfile, upstream};
 use tt_domain::errors::DomainError;
@@ -22,6 +23,7 @@ use tt_ports::repositories::stable_diffusion_repository::{
     SdRouteCredentials, SdRouteRequest, SdRouteResponse, SdRouteResponseKind,
     StableDiffusionRepository,
 };
+use tt_ports::user_endpoint_access::UserEndpointAuthorizer;
 
 pub struct HttpStableDiffusionRepository {
     http_clients: Arc<HttpClientPool>,
@@ -42,6 +44,7 @@ impl StableDiffusionRepository for HttpStableDiffusionRepository {
     async fn handle(
         &self,
         request: SdRouteRequest,
+        authorizer: &dyn UserEndpointAuthorizer,
         cancel: watch::Receiver<bool>,
     ) -> Result<SdRouteResponse, DomainError> {
         let path = request.path.trim().trim_start_matches('/').to_string();
@@ -84,6 +87,20 @@ impl StableDiffusionRepository for HttpStableDiffusionRepository {
             "sdcpp/ping" => sdcpp_ping(&self.http_clients, &request.body).await,
             "sdcpp/models" => sdcpp_models(&self.http_clients, &request.body).await,
             "sdcpp/generate" => sdcpp_generate(&self.http_clients, &request.body, cancel).await,
+
+            // OpenAI-Compatible (local or remote endpoint)
+            "openai-compat/models" => {
+                openai_compat_image::handle_models(&self.http_clients, &request, cancel).await
+            }
+            "openai-compat/generate" => {
+                openai_compat_image::handle_generate(
+                    &self.http_clients,
+                    &request,
+                    authorizer,
+                    cancel,
+                )
+                .await
+            }
 
             // Cloudflare Workers AI (cloud chain)
             "workersai/models" => workers_ai_models(&self.http_clients, &request).await,
@@ -1342,7 +1359,9 @@ fn workers_ai_api_key(request: &SdRouteRequest) -> Result<&str, SdRouteResponse>
                 Ok(api_key)
             }
         }
-        SdRouteCredentials::None => Err(text(400, "Cloudflare Workers AI API key is required")),
+        SdRouteCredentials::None | SdRouteCredentials::OpenAiCompat { .. } => {
+            Err(text(400, "Cloudflare Workers AI API key is required"))
+        }
     }
 }
 
@@ -1695,12 +1714,24 @@ async fn drawthings_generate(
 #[cfg(test)]
 mod tests {
     use super::optional_nonnegative_number_value;
+    use async_trait::async_trait;
     use serde_json::json;
+    use tt_domain::errors::DomainError;
     use tt_domain::models::endpoint_url::http_origin;
     use tt_ports::repositories::stable_diffusion_repository::{
         SdRouteCredentials, SdRouteRequest, StableDiffusionRepository,
     };
-    use tt_ports::user_endpoint_access::UserEndpointGrantRuntime;
+    use tt_ports::user_endpoint_access::{UserEndpointAuthorizer, UserEndpointGrantRuntime};
+    use url::Url;
+
+    struct RejectingAuthorizer;
+
+    #[async_trait]
+    impl UserEndpointAuthorizer for RejectingAuthorizer {
+        async fn allow(&self, url: &Url) -> Result<(), DomainError> {
+            Err(DomainError::Cancelled(format!("refused {url}")))
+        }
+    }
 
     #[tokio::test]
     async fn servers_the_page_names_need_approval() {
@@ -1709,14 +1740,28 @@ mod tests {
             super::Arc::new(super::HttpClientPool::new("TauriTavern/test")),
             temp.path().to_path_buf(),
         );
-        for path in ["ping", "comfy/ping", "sdcpp/ping", "drawthings/ping"] {
+        for path in [
+            "ping",
+            "comfy/ping",
+            "sdcpp/ping",
+            "drawthings/ping",
+            "openai-compat/models",
+            "openai-compat/generate",
+        ] {
             let (_cancel, cancel) = super::watch::channel(false);
             let request = SdRouteRequest {
                 path: path.to_string(),
-                body: json!({ "url": "http://127.0.0.1:9" }),
+                body: json!({
+                    "url": "http://127.0.0.1:9",
+                    "model": "gpt-image-1",
+                    "prompt": "a cat"
+                }),
                 credentials: SdRouteCredentials::None,
             };
-            let error = repository.handle(request, cancel).await.unwrap_err();
+            let error = repository
+                .handle(request, &RejectingAuthorizer, cancel)
+                .await
+                .unwrap_err();
             assert!(
                 error.to_string().contains("requires approval"),
                 "{path}: {error}"

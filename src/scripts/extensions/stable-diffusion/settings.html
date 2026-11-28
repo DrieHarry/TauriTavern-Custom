@@ -55,6 +55,7 @@
                 <option value="nanogpt">NanoGPT</option>
                 <option value="novel">NovelAI Diffusion</option>
                 <option value="openai">OpenAI</option>
+                <option value="openai_compat">OpenAI-Compatible</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="pollinations">Pollinations</option>
                 <option value="vlad">SD.Next (vladmandic)</option>
@@ -66,6 +67,34 @@
                 <option value="xai">xAI (Grok)</option>
                 <option value="zai">Z.AI</option>
             </select>
+            <div data-sd-source="openai_compat">
+                <label for="sd_openai_compat_url" data-i18n="Base URL">Base URL</label>
+                <div class="flex-container flexnowrap">
+                    <input id="sd_openai_compat_url" type="text" class="text_pole" placeholder="Example: https://api.openai.com/v1" value="{{openai_compat_url}}" />
+                    <div id="sd_openai_compat_validate" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-check"></i>
+                        <span data-i18n="Connect">
+                            Connect
+                        </span>
+                    </div>
+                </div>
+                <label for="sd_openai_compat_endpoint_mode" data-i18n="Endpoint Mode">Endpoint Mode</label>
+                <select id="sd_openai_compat_endpoint_mode" class="text_pole">
+                    <option value="images_generations">/images/generations</option>
+                    <option value="chat_completions">/chat/completions (Image Mode)</option>
+                </select>
+                <div class="flex-container flexnowrap alignItemsBaseline marginTop5 marginBot5">
+                    <strong class="flex1" data-i18n="API Key (optional)">API Key (optional)</strong>
+                    <div id="sd_openai_compat_key" class="menu_button menu_button_icon manage-api-keys" data-key="api_key_openai_compat_image">
+                        <i class="fa-fw fa-solid fa-key"></i>
+                        <span data-i18n="Click to set">Click to set</span>
+                    </div>
+                </div>
+                <label for="sd_openai_compat_model_id" data-i18n="Model ID (optional override)">Model ID (optional override)</label>
+                <input id="sd_openai_compat_model_id" type="text" class="text_pole" placeholder="Overrides Model dropdown when non-empty (e.g. gpt-image-1)" value="" />
+                <label for="sd_openai_compat_extra_params" data-i18n="Extra JSON Parameters (optional)">Extra JSON Parameters (optional)</label>
+                <textarea id="sd_openai_compat_extra_params" class="text_pole textarea_compact autoSetHeight" rows="3" placeholder='{"quality": "high", "response_format": "b64_json"}'></textarea>
+            </div>
             <div data-sd-source="auto">
                 <label for="sd_auto_url">SD Web UI URL</label>
                 <div class="flex-container flexnowrap">

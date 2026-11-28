@@ -7,7 +7,9 @@ use crate::app::AppState;
 use crate::presentation::commands::helpers::{
     ensure_ios_policy_allows, log_command, map_command_error, normalize_request_id,
 };
-use crate::presentation::commands::user_endpoint_access::ensure_user_endpoint_access;
+use crate::presentation::commands::user_endpoint_access::{
+    WindowUserEndpointAuthorizer, ensure_user_endpoint_access,
+};
 use crate::presentation::errors::CommandError;
 use tt_application::dto::stable_diffusion_dto::SdRouteResponseDto;
 
@@ -41,8 +43,14 @@ pub async fn sd_handle(
     )
     .await?;
 
+    let authorizer = WindowUserEndpointAuthorizer {
+        locale: &locale,
+        window: &window,
+        access_service: &app_state.services.user_endpoint_access_service,
+    };
+
     service
-        .handle_request(&request_id, path, body)
+        .handle_request(&request_id, path, body, &authorizer)
         .await
         .map_err(map_command_error("SD request failed"))
 }

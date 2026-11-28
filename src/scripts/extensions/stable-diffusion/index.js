@@ -96,6 +96,11 @@ const sources = {
     zai: 'zai',
     openrouter: 'openrouter',
     workersai: 'workersai',
+    openai_compat: 'openai_compat',
+};
+const openaiCompatEndpointModes = {
+    images_generations: 'images_generations',
+    chat_completions: 'chat_completions',
 };
 const comfyTypes = {
     standard: 'standard',
@@ -331,6 +336,12 @@ const defaultSettings = {
     openai_quality_gpt: 'auto',
     openai_duration: '8',
 
+    // OpenAI-Compatible settings
+    openai_compat_url: '',
+    openai_compat_endpoint_mode: openaiCompatEndpointModes.images_generations,
+    openai_compat_model_id: '',
+    openai_compat_extra_params: '',
+
     style: 'Default',
     styles: defaultStyles,
 
@@ -540,6 +551,11 @@ async function loadSettings() {
     $('#sd_openai_quality').val(extension_settings.sd.openai_quality);
     $('#sd_openai_quality_gpt').val(extension_settings.sd.openai_quality_gpt);
     $('#sd_openai_duration').val(extension_settings.sd.openai_duration);
+    $('#sd_openai_compat_url').val(extension_settings.sd.openai_compat_url);
+    $('#sd_openai_compat_endpoint_mode').val(extension_settings.sd.openai_compat_endpoint_mode);
+    $('#sd_openai_compat_model_id').val(extension_settings.sd.openai_compat_model_id);
+    $('#sd_openai_compat_extra_params').val(extension_settings.sd.openai_compat_extra_params).trigger('input');
+    updateOpenAiCompatKeyButton();
     $('#sd_comfy_type').val(extension_settings.sd.comfy_type);
     $('#sd_comfy_url').val(extension_settings.sd.comfy_url);
     $('#sd_comfy_prompt').val(extension_settings.sd.comfy_prompt);
@@ -1260,6 +1276,38 @@ function onSdcppUrlInput() {
     saveSettingsDebounced();
 }
 
+function updateOpenAiCompatKeyButton() {
+    $('#sd_openai_compat_key').toggleClass('success', !!secret_state[SECRET_KEYS.OPENAI_COMPAT_IMAGE]);
+}
+
+function onOpenAiCompatUrlInput() {
+    extension_settings.sd.openai_compat_url = String($('#sd_openai_compat_url').val() || '');
+    saveSettingsDebounced();
+}
+
+function onOpenAiCompatEndpointModeChange() {
+    extension_settings.sd.openai_compat_endpoint_mode = String($('#sd_openai_compat_endpoint_mode').val() || openaiCompatEndpointModes.images_generations);
+    saveSettingsDebounced();
+}
+
+function onOpenAiCompatModelIdInput() {
+    extension_settings.sd.openai_compat_model_id = String($('#sd_openai_compat_model_id').val() || '');
+    saveSettingsDebounced();
+}
+
+function onOpenAiCompatExtraParamsInput() {
+    extension_settings.sd.openai_compat_extra_params = String($('#sd_openai_compat_extra_params').val() || '');
+    saveSettingsDebounced();
+}
+
+function getOpenAiCompatModel() {
+    const manualModel = String(extension_settings.sd.openai_compat_model_id || '').trim();
+    if (manualModel) {
+        return manualModel;
+    }
+    return String(extension_settings.sd.model || '').trim();
+}
+
 function onVladUrlInput() {
     extension_settings.sd.vlad_url = $('#sd_vlad_url').val();
     saveSettingsDebounced();
@@ -1388,6 +1436,21 @@ async function validateSdcppUrl() {
         toastr.success('stable-diffusion.cpp server connected.');
     } catch (error) {
         toastr.error(`Could not validate stable-diffusion.cpp server: ${error.message}`);
+    }
+}
+
+async function validateOpenAiCompatUrl() {
+    try {
+        const url = String(extension_settings.sd.openai_compat_url || '').trim();
+        if (!url) {
+            throw new Error('Base URL is not set.');
+        }
+
+        const models = await fetchOpenAiCompatModels();
+        renderModelOptions(models);
+        toastr.success(`OpenAI-Compatible API connected (${models.length} models).`);
+    } catch (error) {
+        toastr.error(`Could not validate OpenAI-Compatible API: ${error.message}`);
     }
 }
 
@@ -1747,6 +1810,9 @@ async function loadSamplers() {
         case sources.workersai:
             samplers = ['N/A'];
             break;
+        case sources.openai_compat:
+            samplers = ['N/A'];
+            break;
     }
 
     for (const sampler of samplers) {
@@ -1944,7 +2010,76 @@ async function loadComfySamplers() {
     }
 }
 
-async function loadModels() {
+async function fetchOpenAiCompatModels() {
+    const url = String(extension_settings.sd.openai_compat_url || '').trim();
+    if (!url) {
+        return [];
+    }
+
+    const result = await fetch('/api/sd/openai-compat/models', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ url }),
+    });
+
+    if (!result.ok) {
+        throw new Error(await getModelLoadErrorText(result, 'OpenAI-Compatible API returned an error.'));
+    }
+
+    const data = await result.json();
+    if (!Array.isArray(data)) {
+        throw new Error('OpenAI-Compatible model response is not an array.');
+    }
+
+    return data;
+}
+
+async function loadOpenAiCompatModels({ explicitRefresh = false } = {}) {
+    updateOpenAiCompatKeyButton();
+
+    const url = String(extension_settings.sd.openai_compat_url || '').trim();
+    if (!url) {
+        return [];
+    }
+
+    try {
+        return await fetchOpenAiCompatModels();
+    } catch (error) {
+        const hasManualOverride = !!String(extension_settings.sd.openai_compat_model_id || '').trim();
+        if (explicitRefresh || !hasManualOverride) {
+            reportModelLoadError('OpenAI-Compatible', error);
+        } else {
+            console.warn('Failed to load OpenAI-Compatible models (using manual Model ID override):', error);
+        }
+        return [];
+    }
+}
+
+function renderModelOptions(models) {
+    $('#sd_model').empty();
+
+    if (extension_settings.sd.source === sources.electronhub) {
+        ensureElectronHubQualitySelect(models);
+    }
+
+    switchModelSpecificControls(extension_settings.sd.model);
+
+    for (const model of models) {
+        const option = document.createElement('option');
+        option.innerText = model.text;
+        option.value = model.value;
+        option.selected = model.value === extension_settings.sd.model;
+        $(option).data('model', model);
+        $('#sd_model').append(option);
+    }
+
+    if (!extension_settings.sd.model && models.length > 0) {
+        extension_settings.sd.model = models[0].value;
+        $('#sd_model').val(extension_settings.sd.model).trigger('change');
+    }
+}
+
+async function loadModels({ explicitRefresh = false } = {}) {
     $('#sd_model').empty();
     let models = [];
 
@@ -2021,27 +2156,12 @@ async function loadModels() {
         case sources.workersai:
             models = await loadWorkersAIImageModels();
             break;
+        case sources.openai_compat:
+            models = await loadOpenAiCompatModels({ explicitRefresh });
+            break;
     }
 
-    if (extension_settings.sd.source === sources.electronhub) {
-        ensureElectronHubQualitySelect(models);
-    }
-
-    switchModelSpecificControls(extension_settings.sd.model);
-
-    for (const model of models) {
-        const option = document.createElement('option');
-        option.innerText = model.text;
-        option.value = model.value;
-        option.selected = model.value === extension_settings.sd.model;
-        $(option).data('model', model);
-        $('#sd_model').append(option);
-    }
-
-    if (!extension_settings.sd.model && models.length > 0) {
-        extension_settings.sd.model = models[0].value;
-        $('#sd_model').val(extension_settings.sd.model).trigger('change');
-    }
+    renderModelOptions(models);
 }
 
 /**
@@ -2672,6 +2792,9 @@ async function loadSchedulers() {
         case sources.workersai:
             schedulers = ['N/A'];
             break;
+        case sources.openai_compat:
+            schedulers = ['N/A'];
+            break;
     }
 
     for (const scheduler of schedulers) {
@@ -2793,6 +2916,9 @@ async function loadVaes() {
             vaes = ['N/A'];
             break;
         case sources.workersai:
+            vaes = ['N/A'];
+            break;
+        case sources.openai_compat:
             vaes = ['N/A'];
             break;
     }
@@ -3450,6 +3576,9 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 break;
             case sources.workersai:
                 result = await generateWorkersAIImage(prefixedPrompt, negativePrompt, signal);
+                break;
+            case sources.openai_compat:
+                result = await generateOpenAiCompatImage(prefixedPrompt, signal);
                 break;
         }
 
@@ -4766,6 +4895,32 @@ async function generateWorkersAIImage(prompt, negativePrompt, signal) {
     throw new Error(text);
 }
 
+async function generateOpenAiCompatImage(prompt, signal) {
+    const extraParams = String(extension_settings.sd.openai_compat_extra_params || '').trim();
+    const result = await fetch('/api/sd/openai-compat/generate', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        signal: signal,
+        body: JSON.stringify({
+            url: String(extension_settings.sd.openai_compat_url || '').trim(),
+            endpoint_mode: extension_settings.sd.openai_compat_endpoint_mode || openaiCompatEndpointModes.images_generations,
+            model: getOpenAiCompatModel(),
+            prompt: prompt,
+            width: extension_settings.sd.width,
+            height: extension_settings.sd.height,
+            extra_params: extraParams || undefined,
+        }),
+    });
+
+    if (result.ok) {
+        const data = await result.json();
+        return { format: data?.format, data: data?.image };
+    }
+
+    const text = await result.text();
+    throw new Error(text);
+}
+
 async function onComfyOpenWorkflowEditorClick() {
     let workflow = await (await fetch('/api/sd/comfy/workflow', {
         method: 'POST',
@@ -5156,6 +5311,8 @@ function isValidState() {
             return secret_state[SECRET_KEYS.OPENROUTER];
         case sources.workersai:
             return !!oai_settings.workers_ai_account_id && !!secret_state[SECRET_KEYS.WORKERS_AI] && hasSelectedModelOption();
+        case sources.openai_compat:
+            return !!String(extension_settings.sd.openai_compat_url || '').trim() && !!getOpenAiCompatModel();
         default:
             return false;
     }
@@ -5854,6 +6011,11 @@ export async function init() {
     $('#sd_auto_auth').on('input', onAutoAuthInput);
     $('#sd_sdcpp_validate').on('click', validateSdcppUrl);
     $('#sd_sdcpp_url').on('input', onSdcppUrlInput);
+    $('#sd_openai_compat_validate').on('click', validateOpenAiCompatUrl);
+    $('#sd_openai_compat_url').on('input', onOpenAiCompatUrlInput);
+    $('#sd_openai_compat_endpoint_mode').on('change', onOpenAiCompatEndpointModeChange);
+    $('#sd_openai_compat_model_id').on('input', onOpenAiCompatModelIdInput);
+    $('#sd_openai_compat_extra_params').on('input', onOpenAiCompatExtraParamsInput);
     $('#sd_drawthings_validate').on('click', validateDrawthingsUrl);
     $('#sd_drawthings_url').on('input', onDrawthingsUrlInput);
     $('#sd_drawthings_auth').on('input', onDrawthingsAuthInput);
@@ -5920,7 +6082,7 @@ export async function init() {
         saveSettingsDebounced();
     });
     $('#sd_models_refresh').on('click', async () => {
-        await loadModels();
+        await loadModels({ explicitRefresh: true });
     });
     $('#sd_electronhub_quality').on('change', function () {
         extension_settings.sd.electronhub_quality = String($(this).val());
@@ -5937,6 +6099,7 @@ export async function init() {
             initScrollHeight($('#sd_negative_prompt'));
             initScrollHeight($('#sd_character_prompt'));
             initScrollHeight($('#sd_character_negative_prompt'));
+            initScrollHeight($('#sd_openai_compat_extra_params'));
         });
     }
 
@@ -5958,6 +6121,9 @@ export async function init() {
 
     [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].forEach(event => {
         eventSource.on(event, async (/** @type {string} */ key) => {
+            if (key === SECRET_KEYS.OPENAI_COMPAT_IMAGE) {
+                updateOpenAiCompatKeyButton();
+            }
             const keySourceMap = {
                 [sources.bfl]: SECRET_KEYS.BFL,
                 [sources.falai]: SECRET_KEYS.FALAI,
@@ -5966,6 +6132,7 @@ export async function init() {
                 [sources.comfy]: SECRET_KEYS.COMFY_RUNPOD,
                 [sources.pollinations]: SECRET_KEYS.POLLINATIONS,
                 [sources.workersai]: SECRET_KEYS.WORKERS_AI,
+                [sources.openai_compat]: SECRET_KEYS.OPENAI_COMPAT_IMAGE,
             };
             const shouldReloadOptions = Object.entries(keySourceMap).some(([k, v]) => k === extension_settings.sd.source && v === key);
             if (!shouldReloadOptions) {
