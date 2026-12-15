@@ -8590,6 +8590,7 @@ export function isImageInliningSupported(settings = oai_settings) {
         'glm-4.6v',
         'autoglm-phone',
         // MiniMax
+        'MiniMax-M4',
         'MiniMax-M3',
         // SiliconFlow
         'Qwen/Qwen3-VL-32B-Instruct',
@@ -8666,6 +8667,7 @@ export function isVideoInliningSupported(settings = oai_settings) {
         'glm-4.5v',
         'glm-4.6v',
         // MiniMax
+        'MiniMax-M4',
         'MiniMax-M3',
     ];
 
@@ -8712,6 +8714,7 @@ export function isAudioInliningSupported(settings = oai_settings) {
         'gpt-4o-mini-realtime',
         'gpt-audio',
         'gpt-realtime',
+        'gpt-6.3-astra',
     ];
 
     switch (settings.chat_completion_source) {
