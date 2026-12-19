@@ -7257,7 +7257,7 @@ function getGeminiMaxContext(model, isUnlocked) {
         [/gemini-3\.1-flash-image/, max_128k],
         [/gemini-3-pro-image/, max_64k],
         [/gemini-(?:3[.\d]*|2\.(?:5|0))-(pro|flash)/, max_1mil],
-        [/gemini-4/, max_1mil],
+        [/gemini-(?:4|helium)/, max_1mil],
         [/(gemini-exp|learnlm-2\.0-flash|gemini-robotics)/, max_1mil],
         [/gemma-3-27b-it/, max_128k],
         [/gemma-3n-e4b-it/, max_8k],
@@ -7938,7 +7938,7 @@ async function onModelChange() {
         else if (['command-light-nightly', 'command-light', 'command'].includes(oai_settings.cohere_model)) {
             $('#openai_max_context').attr('max', max_4k);
         }
-        else if (oai_settings.cohere_model.includes('command-r') || ['c4ai-aya-23', 'c4ai-aya-expanse-32b', 'command-nightly', 'command-a-vision-07-2025'].includes(oai_settings.cohere_model)) {
+        else if (oai_settings.cohere_model.includes('command-r') || ['c4ai-aya-23', 'c4ai-aya-expanse-32b', 'command-nightly', 'command-a-vision-07-2025', 'command-a-plus-05-2026'].includes(oai_settings.cohere_model)) {
             $('#openai_max_context').attr('max', max_128k);
         }
         else if (['command-a-03-2025'].includes(oai_settings.cohere_model)) {
@@ -8557,11 +8557,13 @@ export function isImageInliningSupported(settings = oai_settings) {
         // Cohere
         'c4ai-aya-vision',
         'command-a-vision',
+        'command-a-plus',
         // Google AI Studio
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
         'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'learnlm',
         'gemini-robotics',
@@ -8660,6 +8662,7 @@ export function isVideoInliningSupported(settings = oai_settings) {
         'gemini-exp-1206',
         'gemini-3',
         'gemini-4',
+        'gemini-helium',
         'gemma-4',
         // Z.AI (GLM)
         'glm-5.4',
@@ -8707,6 +8710,7 @@ export function isAudioInliningSupported(settings = oai_settings) {
         'gemini-2.5',
         'gemini-3',
         'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'gpt-4o-audio',
         'gpt-4o-realtime',
