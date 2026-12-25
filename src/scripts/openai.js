@@ -93,6 +93,7 @@ import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { toUserFacingErrorText } from './util/user-facing-error.js';
+import { GenerationError } from './util/generation-error.js';
 import { ToolManager } from './tool-calling.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { COMETAPI_IGNORE_PATTERNS, IGNORE_SYMBOL, MEDIA_DISPLAY, MEDIA_TYPE } from './constants.js';
@@ -2820,7 +2821,10 @@ export async function assembleOpenAIChatCompletionPrompt({
 
 /** Create the one variable workspace shared by this assembly's prompts and parameters. */
 export function createChatCompletionMacroContext(context, settings, model) {
-    const macroContext = structuredClone(context);
+    const { variables, ...facts } = context;
+    const macroContext = structuredClone(facts);
+    // Variable operations only replace top-level values, so a shallow copy isolates them.
+    macroContext.variables = { local: { ...variables.local }, global: { ...variables.global } };
     Object.assign(macroContext.system, {
         model,
         api: 'openai',
@@ -2884,7 +2888,7 @@ export function tryParseStreamingError(response, decoded, { quiet = false } = {}
     if (data.error || typeof data.message === 'string' || data.detail) {
         const message = typeof data.message === 'string' ? data.message : getChatCompletionErrorMessage(data, response);
         !quiet && toastr.error(message, 'Chat Completion API');
-        throw new Error(message);
+        throw new GenerationError(message, data.error);
     }
 }
 
@@ -4873,7 +4877,7 @@ export function createCurrentGenerationParameters(type, messages, { jsonSchema =
  * @returns {Promise<unknown>}
  * @throws {Error}
  */
-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, allowToolCalls = true, toolData = undefined, legacyMcpToolRound = null } = {}) {
+async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, allowToolCalls = true, toolData = undefined, legacyMcpToolRound = null, showErrors = true } = {}) {
     // Provide default abort signal
     if (!signal) {
         signal = new AbortController().signal;
@@ -4897,8 +4901,8 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, al
     });
 
     if (!response.ok) {
-        tryParseStreamingError(response, await response.text());
-        throw new Error(`Got response status ${response.status}`);
+        tryParseStreamingError(response, await response.text(), { quiet: !showErrors });
+        throw new GenerationError(`Got response status ${response.status}`);
     }
     if (stream) {
         const eventStream = getEventSourceStream();
@@ -4923,7 +4927,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, al
                     claudeNative?.finish();
                     return;
                 }
-                tryParseStreamingError(response, rawData);
+                tryParseStreamingError(response, rawData, { quiet: !showErrors });
                 const parsed = JSON.parse(rawData);
 
                 // Usage updates are cumulative snapshots, including metadata-only terminal chunks.
@@ -4973,8 +4977,8 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, al
 
         if (data.error) {
             const message = getChatCompletionErrorMessage(data, response);
-            toastr.error(message, t`API returned an error`);
-            throw new Error(message);
+            showErrors && toastr.error(message, t`API returned an error`);
+            throw new GenerationError(message, data.error);
         }
 
         const stopStatus = isClaudeMessagesRequest
