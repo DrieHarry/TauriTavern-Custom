@@ -10,8 +10,8 @@ use crate::presentation::commands::helpers::{
 use crate::presentation::errors::CommandError;
 use tt_application::dto::character_dto::{
     AdoptCharacterLorebookDto, BulkMergeCharacterCardDataDto, BulkMergeCharacterCardDataResultDto,
-    CharacterChatDto, CharacterDto, CharacterLorebookAdoptionDto, CreateCharacterDto,
-    CreateCharacterWithAvatarResultDto, CreateWithAvatarDto, DeleteCharacterDto,
+    CharacterCardDto, CharacterChatDto, CharacterDto, CharacterLorebookAdoptionDto,
+    CreateCharacterDto, CreateCharacterResultDto, CreateWithAvatarDto, DeleteCharacterDto,
     DuplicateCharacterDto, ExportCharacterContentDto, GetCharacterChatsDto, ImportCharacterDto,
     ImportCharacterResultDto, MergeCharacterCardDataDto, RenameCharacterDto, ReplaceCharacterDto,
     ResolveCharacterLorebookAdoptionDto, UpdateAvatarDto, UpdateCharacterCardDataDto,
@@ -22,15 +22,14 @@ const SKILL_SOURCE_KIND_CHARACTER: &str = "character";
 
 #[tauri::command]
 pub async fn get_all_characters(
-    shallow: bool,
     app_state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CharacterDto>, CommandError> {
-    log_command(format!("get_all_characters (shallow: {})", shallow));
+    log_command("get_all_characters");
 
     app_state
         .services
         .character_service
-        .get_all_characters(shallow)
+        .get_all_characters()
         .await
         .map_err(map_command_error("Failed to get all characters"))
 }
@@ -39,7 +38,7 @@ pub async fn get_all_characters(
 pub async fn get_character(
     name: String,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<CharacterCardDto, CommandError> {
     log_command(format!("get_character {}", name));
 
     app_state
@@ -57,7 +56,7 @@ pub async fn get_character(
 pub async fn create_character(
     dto: CreateCharacterDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<CreateCharacterResultDto, CommandError> {
     log_command("create_character");
 
     app_state
@@ -73,7 +72,7 @@ pub async fn create_character_with_avatar(
     app: AppHandle,
     dto: CreateWithAvatarDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CreateCharacterWithAvatarResultDto, CommandError> {
+) -> Result<CreateCharacterResultDto, CommandError> {
     log_command("create_character_with_avatar");
     if let Some(path) = &dto.avatar_path {
         validate_staged_path(&app, path).await?;
@@ -93,7 +92,7 @@ pub async fn update_character_card_data(
     name: String,
     dto: UpdateCharacterCardDataDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<(), CommandError> {
     log_command(format!("update_character_card_data {}", name));
     if let Some(path) = &dto.avatar_path {
         validate_staged_path(&app, path).await?;
@@ -142,7 +141,7 @@ pub async fn merge_character_card_data(
     name: String,
     dto: MergeCharacterCardDataDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<(), CommandError> {
     log_command(format!("merge_character_card_data {}", name));
 
     app_state
@@ -207,28 +206,20 @@ pub async fn delete_character(
 pub async fn rename_character(
     dto: RenameCharacterDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<String, CommandError> {
     log_command(format!(
         "rename_character {} -> {}",
         dto.old_name, dto.new_name
     ));
 
     let old_character_id = dto.old_name.clone();
-    let renamed = app_state
+    let new_character_id = app_state
         .services
         .character_service
         .rename_character(dto)
         .await
         .map_err(map_command_error("Failed to rename character"))?;
 
-    let Some(new_character_id) = renamed
-        .avatar
-        .strip_suffix(".png")
-        .filter(|id| !id.is_empty())
-    else {
-        log_user_visible_error("Renamed character but could not retarget its linked Agent Skills");
-        return Ok(renamed);
-    };
     if old_character_id != new_character_id
         && let Err(error) = app_state
             .services
@@ -238,7 +229,7 @@ pub async fn rename_character(
                     character_id: old_character_id,
                 },
                 to_scope: SkillScope::Character {
-                    character_id: new_character_id.to_string(),
+                    character_id: new_character_id.clone(),
                 },
             })
             .await
@@ -249,14 +240,14 @@ pub async fn rename_character(
         ));
     }
 
-    Ok(renamed)
+    Ok(new_character_id)
 }
 
 #[tauri::command]
 pub async fn duplicate_character(
     dto: DuplicateCharacterDto,
     app_state: State<'_, Arc<AppState>>,
-) -> Result<CharacterDto, CommandError> {
+) -> Result<String, CommandError> {
     log_command(format!("duplicate_character {}", dto.name));
 
     app_state

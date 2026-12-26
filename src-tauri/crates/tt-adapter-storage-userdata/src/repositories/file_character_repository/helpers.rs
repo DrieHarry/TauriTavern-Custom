@@ -4,11 +4,10 @@ use std::time::UNIX_EPOCH;
 
 use tokio::fs;
 
-use crate::png_card_metadata::{read_character_data_from_png, read_character_data_from_png_file};
 use tt_adapter_storage_core::chat_directory_identity::{self, SharedChatAliasStore};
 use tt_adapter_storage_core::file_system::list_files_with_extension;
 use tt_domain::errors::DomainError;
-use tt_domain::models::character::Character;
+use tt_domain::models::character::{Character, parse_card_value};
 use tt_domain::models::filename::sanitize_filename;
 
 use super::FileCharacterRepository;
@@ -153,6 +152,16 @@ impl FileCharacterRepository {
         self.characters_dir.join(format!("{}.png", name))
     }
 
+    pub(super) fn existing_character_path(&self, name: &str) -> Result<PathBuf, DomainError> {
+        let path = self.get_character_path(name);
+        if !path.exists() {
+            return Err(DomainError::NotFound(format!(
+                "Character not found: {name}"
+            )));
+        }
+        Ok(path)
+    }
+
     pub(crate) fn chat_directory_for(chats_dir: &Path, name: &str) -> PathBuf {
         chats_dir.join(name)
     }
@@ -211,33 +220,14 @@ impl FileCharacterRepository {
         })
     }
 
-    pub(crate) async fn read_character_from_file(
-        &self,
-        path: &Path,
-    ) -> Result<Character, DomainError> {
-        tracing::debug!("Reading character from file: {:?}", path);
-
-        let json_data = read_character_data_from_png_file(path).await?;
-        self.with_file_facts(Self::decode_character(json_data)?, path)
-            .await
-    }
-
-    /// Decode what a write is about to store before it changes any file.
-    pub(crate) fn decode_character_png(image_data: &[u8]) -> Result<Character, DomainError> {
-        Self::decode_character(read_character_data_from_png(image_data)?)
-    }
-
-    pub(crate) fn decode_character(json_data: String) -> Result<Character, DomainError> {
-        let raw_value: Value = serde_json::from_str(&json_data).map_err(|e| {
+    pub(crate) fn decode_character(card_json: &str) -> Result<Character, DomainError> {
+        let raw_value = parse_card_value(card_json).map_err(|e| {
             DomainError::InvalidData(format!("Failed to parse character data: {}", e))
         })?;
-        let mut character = Character::from_card_value(&raw_value).ok_or_else(|| {
-            DomainError::InvalidData("Character payload must be a JSON object".to_string())
-        })?;
+        let mut character = Character::from_card_value(&raw_value);
         Self::sync_canonical_data_fields(&mut character, &raw_value);
         Self::normalize_imported_character(&mut character)?;
         character.data_size = Self::calculate_character_data_size(&raw_value, &character);
-        character.json_data = Some(json_data);
 
         Ok(character)
     }
@@ -275,87 +265,6 @@ impl FileCharacterRepository {
         character.file_name = Some(file_name);
 
         Ok(character)
-    }
-
-    pub(crate) async fn process_character(
-        &self,
-        file_name: &str,
-        shallow: bool,
-    ) -> Result<Character, DomainError> {
-        let cached = {
-            let cache = self.memory_cache.lock().await;
-            cache.get(file_name)
-        };
-
-        if let Some(character) = cached {
-            if shallow {
-                if character.shallow {
-                    return Ok(character);
-                }
-                return Ok(character.into_shallow());
-            }
-
-            if !character.shallow {
-                let mut character = character;
-                let (chat_size, date_last_chat) = self.calculate_chat_stats(file_name).await;
-                character.chat_size = chat_size;
-                character.date_last_chat = date_last_chat;
-                return Ok(character);
-            }
-        }
-
-        let path = self.get_character_path(file_name);
-        let character = self.read_character_from_file(&path).await?;
-        let result = if shallow {
-            character.into_shallow()
-        } else {
-            character
-        };
-
-        {
-            let mut cache = self.memory_cache.lock().await;
-            cache.set(file_name.to_string(), result.clone());
-        }
-
-        Ok(result)
-    }
-
-    pub(crate) async fn load_all_characters(
-        &self,
-        shallow: bool,
-    ) -> Result<Vec<Character>, DomainError> {
-        if shallow {
-            return self.load_shallow_character_index().await;
-        }
-
-        self.ensure_directory_exists().await?;
-
-        let character_files = list_files_with_extension(&self.characters_dir, "png").await?;
-        let mut characters = Vec::new();
-
-        for file_path in character_files {
-            let file_name = file_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            match self.process_character(&file_name, shallow).await {
-                Ok(character) => {
-                    characters.push(character);
-                }
-                Err(e) => {
-                    tracing::error!(
-                        target: tt_contracts::observability::USER_VISIBLE_ERROR,
-                        "Failed to process character {}: {}",
-                        file_name,
-                        e
-                    );
-                }
-            }
-        }
-
-        Ok(characters)
     }
 
     pub(crate) async fn list_avatar_filenames(&self) -> Result<Vec<String>, DomainError> {

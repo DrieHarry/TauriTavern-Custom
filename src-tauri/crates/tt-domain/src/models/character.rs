@@ -1,4 +1,7 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::models::filename::sanitize_filename;
@@ -52,10 +55,6 @@ pub struct Character {
     pub date_added: i64,
     #[serde(skip)]
     pub date_last_chat: i64,
-    #[serde(skip)]
-    pub json_data: Option<String>,
-    #[serde(skip)]
-    pub shallow: bool,
 }
 
 /// Backend projection of the V2/V3 `data` object.
@@ -82,11 +81,34 @@ pub struct CharacterData {
     pub character_book: Option<serde_json::Value>,
 }
 
-/// Open SillyTavern/third-party extension object.
-///
-/// The character-card specs deliberately leave this object open. Rust reads
-/// owned values through accessors and only changes them through explicit
-/// setters; every other value keeps its original JSON representation.
+/// Rust sees only these members of `data.extensions`. The card's text keeps the
+/// others, which can be large or impossible for Rust to decode.
+const PROJECTED_EXTENSIONS: [&str; 4] = ["talkativeness", "fav", "world", "tauritavern"];
+
+pub fn parse_card_value(card_json: &str) -> serde_json::Result<Value> {
+    parse_members(card_json, &["data", "extensions"])
+}
+
+fn parse_members(object: &str, path_to_extensions: &[&str]) -> serde_json::Result<Value> {
+    let mut members: HashMap<String, &RawValue> = serde_json::from_str(object)?;
+    if path_to_extensions.is_empty() {
+        members.retain(|key, _| PROJECTED_EXTENSIONS.contains(&key.as_str()));
+    }
+    members
+        .into_iter()
+        .map(|(key, text)| {
+            let text = text.get();
+            let value = match path_to_extensions {
+                [next, rest @ ..] if key == *next && text.starts_with('{') => {
+                    parse_members(text, rest)?
+                }
+                _ => serde_json::from_str(text)?,
+            };
+            Ok((key, value))
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(transparent)]
 pub struct CharacterExtensions {
@@ -242,11 +264,10 @@ impl Character {
     /// External cards must enter through this function rather than Serde's
     /// struct decoder: fields irrelevant to the current Rust use case remain
     /// raw JSON and cannot make the whole card unreadable.
-    pub fn from_card_value(value: &Value) -> Option<Self> {
-        let object = value.as_object()?;
-        let field = |name| object.get(name);
+    pub fn from_card_value(value: &Value) -> Self {
+        let field = |name| value.get(name);
 
-        Some(Self {
+        Self {
             spec: field("spec")
                 .and_then(Value::as_str)
                 .map(ToString::to_string)
@@ -272,7 +293,7 @@ impl Character {
             fav: projected_bool(field("fav")),
             data: CharacterData::from_card_value(field("data"), field("alternate_greetings")),
             ..Default::default()
-        })
+        }
     }
 
     /// Convert character to V2 format
@@ -370,8 +391,6 @@ impl Character {
         }
 
         self.data.character_book = None;
-        self.json_data = None;
-        self.shallow = true;
 
         self
     }
@@ -397,15 +416,13 @@ mod tests {
         character.data.alternate_greetings = vec!["hi".to_string()];
         character.data.group_only_greetings = vec!["group-hi".to_string()];
         character.data.character_book = Some(serde_json::json!({ "entries": { "1": {} } }));
-        character.data.extensions.insert(
-            "regex_scripts".to_string(),
-            serde_json::json!([{ "replaceString": "x".repeat(1024) }]),
-        );
-        character.json_data = Some("{\"huge\":true}".to_string());
+        character
+            .data
+            .extensions
+            .insert("tauritavern", serde_json::json!({ "skills": {} }));
 
         let shallow = character.into_shallow();
 
-        assert!(shallow.shallow);
         assert_eq!(shallow.name, "Alice");
         assert_eq!(shallow.data.name, "Alice");
 
@@ -416,9 +433,8 @@ mod tests {
         assert!(shallow.data.post_history_instructions.is_empty());
         assert!(shallow.data.alternate_greetings.is_empty());
         assert!(shallow.data.group_only_greetings.is_empty());
-        assert!(shallow.data.extensions.get("regex_scripts").is_none());
+        assert!(shallow.data.extensions.get("tauritavern").is_none());
         assert!(shallow.data.character_book.is_none());
-        assert!(shallow.json_data.is_none());
     }
 
     #[test]

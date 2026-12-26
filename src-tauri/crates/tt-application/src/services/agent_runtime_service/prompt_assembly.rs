@@ -38,15 +38,19 @@ impl AgentRuntimeService {
             .resolve_session_profile(dto.profile, self.tool_catalog())
             .await?;
         let roles = [AgentModelRole::User, AgentModelRole::Assistant];
+        // Read before the history, so a message saved in between is refused at the start of the Run.
+        let expected_history_seq = self
+            .session_repository
+            .session_last_seq(&dto.session_id)
+            .await?;
         let history = self
-            .read_session_tail(&dto.session_id, |entries| {
+            .read_session_tail(&dto.session_id, dto.input.before_seq(), |entries| {
                 holds_context(entries)
                     && roles
                         .iter()
                         .all(|role| entries.iter().any(|entry| entry.message.role == *role))
             })
             .await?;
-        let last_seq = history.last().map_or(0, |entry| entry.seq);
         let newest_first = || {
             user_message
                 .iter()
@@ -54,7 +58,8 @@ impl AgentRuntimeService {
         };
         let latest = |role| newest_first().find(|message| message.role == role).cloned();
         let macro_messages = AgentSessionMacroMessagesDto {
-            message_count: last_seq + u64::from(user_message.is_some()),
+            message_count: history.last().map_or(0, |entry| entry.seq)
+                + u64::from(user_message.is_some()),
             last_message: newest_first().next().cloned(),
             last_user_message: latest(AgentModelRole::User),
             last_assistant_message: latest(AgentModelRole::Assistant),
@@ -102,7 +107,7 @@ impl AgentRuntimeService {
             )
             .await?;
         Ok(crate::dto::agent_dto::AgentPrepareSessionRunResultDto {
-            expected_history_seq: last_seq,
+            expected_history_seq,
             macro_messages,
             request,
         })
@@ -269,8 +274,8 @@ impl AgentRuntimeService {
 
         match host_result {
             Ok(result) => {
-                let admitted = match admit_prompt_snapshot(&result.prompt_snapshot, &context_policy)
-                {
+                let mut prompt_snapshot = result.prompt_snapshot;
+                let admitted = match admit_prompt_snapshot(&mut prompt_snapshot, &context_policy) {
                     Ok(request) => request,
                     Err(error) => {
                         self.event(
@@ -298,13 +303,11 @@ impl AgentRuntimeService {
                     .await?
                     .write_text(
                         &snapshot_path,
-                        &serde_json::to_string_pretty(&result.prompt_snapshot).map_err(
-                            |error| {
-                                ApplicationError::InternalError(format!(
-                                    "agent.prompt_assembly_snapshot_serialize_failed: {error}"
-                                ))
-                            },
-                        )?,
+                        &serde_json::to_string_pretty(&prompt_snapshot).map_err(|error| {
+                            ApplicationError::InternalError(format!(
+                                "agent.prompt_assembly_snapshot_serialize_failed: {error}"
+                            ))
+                        })?,
                         WorkspaceWriteGuard::Unchecked,
                     )
                     .await?;

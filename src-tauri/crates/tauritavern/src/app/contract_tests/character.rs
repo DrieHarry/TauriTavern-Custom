@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn character_service_returns_raw_json_and_v2_data_metadata_from_real_png() {
+async fn character_service_reads_the_card_text_and_lists_v2_data_metadata() {
     let temp = tempfile::tempdir().expect("create temp dir");
     let root = temp.path();
     let service = character_service(root).await;
@@ -21,18 +21,14 @@ async fn character_service_returns_raw_json_and_v2_data_metadata_from_real_png()
     .expect("write character png");
 
     let dto = service.get_character("Alice").await.expect("get character");
-    let raw_json: Value =
-        serde_json::from_str(&dto.json_data.expect("raw json data")).expect("parse raw json");
-    assert_eq!(raw_json.pointer("/unknownTop/kept"), Some(&json!(true)));
-    assert_eq!(dto.creator, "data creator");
-    assert_eq!(dto.creator_notes, "data notes");
-    assert_eq!(dto.character_version, "data version");
+    assert_eq!(dto.avatar, "Alice.png");
+    let card: Value = serde_json::from_str(&dto.json_data).expect("parse card text");
+    assert_eq!(card.pointer("/unknownTop/kept"), Some(&json!(true)));
 
-    let listed = service
-        .get_all_characters(true)
-        .await
-        .expect("list characters");
+    let listed = service.get_all_characters().await.expect("list characters");
     assert_eq!(listed[0].creator, "data creator");
+    assert_eq!(listed[0].creator_notes, "data notes");
+    assert_eq!(listed[0].character_version, "data version");
 }
 
 #[tokio::test]
@@ -329,10 +325,6 @@ async fn character_service_replacement_adopts_the_new_lorebook_and_keeps_local_e
     )
     .await
     .expect("write existing character");
-    service
-        .get_character("Alice")
-        .await
-        .expect("cache old character");
     let mut incoming = character_card("Updated Alice", json!({ "world": "Lore v2" }));
     incoming["data"]["character_book"] = character_book("Lore v2", "new version");
     let source = root.join("incoming.png");
@@ -347,8 +339,7 @@ async fn character_service_replacement_adopts_the_new_lorebook_and_keeps_local_e
         })
         .await
         .expect("replace character");
-    assert_eq!(imported.character.name, "Updated Alice");
-    assert_eq!(imported.character.avatar, "Alice.png");
+    assert_eq!(imported.character_id, "Alice");
     let CharacterLorebookAdoptionDto::Decision {
         world,
         target,
@@ -361,10 +352,10 @@ async fn character_service_replacement_adopts_the_new_lorebook_and_keeps_local_e
     assert_eq!(world, "Lore v1");
     assert_eq!(target, "Lore v2");
     assert!(!can_update);
+    let stored = read_stored_card(root, "Alice").await;
+    assert_eq!(stored.pointer("/name"), Some(&json!("Updated Alice")));
     assert_eq!(
-        read_stored_card(root, "Alice")
-            .await
-            .pointer("/data/extensions/world"),
+        stored.pointer("/data/extensions/world"),
         Some(&json!("Lore v1"))
     );
     assert!(
@@ -462,7 +453,11 @@ async fn character_service_import_auto_links_embedded_lorebook_without_dropping_
     let temp = tempfile::tempdir().expect("create temp dir");
     let root = temp.path();
     let (service, world_repository) = character_service_with_world_repository(root).await;
-    let mut card = character_card("Alice", json!({ "custom": "kept" }));
+    let agent_assets = json!({ "skills": { "version": 1, "items": [] } });
+    let mut card = character_card(
+        "Alice",
+        json!({ "custom": "kept", "tauritavern": agent_assets }),
+    );
     card["data"]["character_book"] = json!({
         "name": "Embedded Lore",
         "entries": [{
@@ -487,8 +482,8 @@ async fn character_service_import_auto_links_embedded_lorebook_without_dropping_
         .await
         .expect("import character");
 
-    let stem = imported.character.avatar.trim_end_matches(".png");
-    let stored_card = read_stored_card(root, stem).await;
+    assert_eq!(imported.agent_assets, Some(agent_assets));
+    let stored_card = read_stored_card(root, &imported.character_id).await;
     assert_eq!(
         stored_card.pointer("/data/extensions/world"),
         Some(&json!("Embedded Lore"))
@@ -522,7 +517,7 @@ async fn character_service_import_auto_links_embedded_lorebook_without_dropping_
         })
         .await
         .expect("import new character with a prescribed file name");
-    assert_eq!(named_import.character.avatar, "Named.png");
+    assert_eq!(named_import.character_id, "Named");
     let named_stored_card = read_stored_card(root, "Named").await;
     assert_eq!(
         named_stored_card.pointer("/data/extensions/world"),
@@ -561,14 +556,13 @@ async fn character_service_import_keeps_unrecognized_embedded_lorebook_data() {
         imported.lorebook,
         CharacterLorebookAdoptionDto::Failed
     ));
-    let stem = imported.character.avatar.trim_end_matches(".png");
-    let stored = read_stored_card(root, stem).await;
+    let stored = read_stored_card(root, &imported.character_id).await;
     assert_eq!(
         stored.pointer("/data/character_book/entries"),
         Some(&json!("not a supported entry set"))
     );
     service
-        .adopt_character_lorebook(stem)
+        .adopt_character_lorebook(&imported.character_id)
         .await
         .expect_err("standalone adoption reports the invalid lorebook as an error");
 }
@@ -716,7 +710,7 @@ async fn character_service_replaces_an_unreadable_existing_card() {
     let service = character_service(root).await;
     fs::write(
         root.join("default-user/characters/Broken.png"),
-        write_character_data_to_png(&minimal_png(), "{").expect("write invalid card metadata"),
+        write_card(&minimal_png(), "{").expect("write invalid card metadata"),
     )
     .await
     .expect("write unreadable existing card");
@@ -739,14 +733,10 @@ async fn character_service_replaces_an_unreadable_existing_card() {
         .await
         .expect("replace unreadable card");
 
-    assert_eq!(replaced.character.avatar, "Broken.png");
-    assert_eq!(replaced.character.name, "Recovered");
-    assert_eq!(
-        read_stored_card(root, "Broken")
-            .await
-            .pointer("/data/extensions/world"),
-        Some(&json!(""))
-    );
+    assert_eq!(replaced.character_id, "Broken");
+    let stored = read_stored_card(root, "Broken").await;
+    assert_eq!(stored.pointer("/name"), Some(&json!("Recovered")));
+    assert_eq!(stored.pointer("/data/extensions/world"), Some(&json!("")));
 }
 
 #[tokio::test]
@@ -888,8 +878,7 @@ async fn character_card_writes_keep_the_order_of_keys_rust_does_not_own() {
         .get_character("Alice")
         .await
         .expect("get character")
-        .json_data
-        .expect("stored card json");
+        .json_data;
     service
         .update_character_card_data(
             "Alice",

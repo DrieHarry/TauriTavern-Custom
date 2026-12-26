@@ -1,5 +1,11 @@
 use tt_domain::models::character::Character;
 
+#[derive(Debug, Clone)]
+pub struct StoredCharacter {
+    pub character: Character,
+    pub card_json: String,
+}
+
 pub const CHARACTER_CREATE_WARNING_AVATAR_IMPORT_FAILED: &str = "avatar-import-failed";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,7 +16,7 @@ pub struct CharacterCreateWarning {
 
 #[derive(Debug, Clone)]
 pub struct CharacterCreateResult {
-    pub character: Character,
+    pub character_id: String,
     pub warnings: Vec<CharacterCreateWarning>,
 }
 

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, memo, useMemo, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, memo, useMemo, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { errorText, tr } from './i18n';
 import type { AssistantActions } from './host';
 import { createMarkdownRenderer } from './markdown';
+import { RISE, easeTiming, reducedMotion } from './motion';
 
 export function Icon({ name }: { name: string }) {
     return <i className={`fa-solid fa-${name}`} aria-hidden="true" />;
@@ -27,6 +28,13 @@ export function Disclosure({ label, children, className = '' }: { label: ReactNo
         <div className="ttia-fold-body" inert={!open} aria-hidden={!open}><div>{typeof children === 'function' ? children(open) : children}</div></div>
     </div>;
 }
+/** The fork number stays visible when a long title is cut. */
+export function Title({ text, className = '' }: { text: string; className?: string }) {
+    const number = / \(fork(?: \d+)?\)$/.exec(text)?.[0] ?? '';
+    return <strong className={`ttia-title ${className}`} title={text}>
+        <span>{text.slice(0, text.length - number.length)}</span>{number && <span className="ttia-fork-number">{number}</span>}
+    </strong>;
+}
 export function CopyButton({ text, copy }: { text: string; copy: AssistantActions['copy'] }) {
     const [copied, setCopied] = useState(false);
     const [error, setError] = useState<unknown>(null);
@@ -36,11 +44,35 @@ export function CopyButton({ text, copy }: { text: string; copy: AssistantAction
         return () => clearTimeout(timer);
     }, [copied]);
     return <span className="ttia-copy">
-        <button type="button" aria-label={tr(copied ? 'copied' : 'copy')} title={tr(copied ? 'copied' : 'copy')}
+        <button type="button" className="ttia-icon-button" aria-label={tr(copied ? 'copied' : 'copy')} title={tr(copied ? 'copied' : 'copy')}
             onClick={() => { setError(null); void copy(text).then(() => setCopied(true)).catch(setError); }}>
-            <Icon name={copied ? 'check' : 'copy'} /><span>{tr(copied ? 'copied' : 'copy')}</span>
+            <Icon name={copied ? 'check' : 'copy'} />
         </button>{error != null && <span role="alert">{errorText(error)}</span>}
     </span>;
+}
+/** The unseen copy measures the text. Shrinking the field to measure it would scroll the list in WebKit, and leave it there. */
+export function TextInput({ ref, value, ...props }: ComponentProps<'textarea'> & { ref: RefObject<HTMLTextAreaElement | null>; value: string }) {
+    const box = useRef<HTMLDivElement>(null);
+    const copy = useRef<HTMLDivElement>(null);
+    const resizing = useRef<Animation | null>(null);
+    useLayoutEffect(() => {
+        const element = box.current!;
+        const previousHeight = element.getBoundingClientRect().height;
+        const height = copy.current!.getBoundingClientRect().height;
+        resizing.current?.cancel();
+        // Hidden, it measures nothing; left unset, it shows at the height of the copy.
+        element.style.height = height ? `${height}px` : '';
+        if (height === previousHeight || reducedMotion()) return;
+        resizing.current = element.animate([{ height: `${previousHeight}px` }, { height: `${height}px` }], value ? easeTiming(element, 160) : RISE);
+    }, [value]);
+    return <div ref={box} className="ttia-input">
+        <div ref={copy} aria-hidden="true">{value}{' '}</div>
+        <textarea ref={ref} value={value} {...props} />
+    </div>;
+}
+export function isSubmitKey(event: KeyboardEvent): boolean {
+    return event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+        && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
 }
 export function useNow(intervalMs: number, enabled: boolean): number {
     const [now, setNow] = useState(() => Date.now());

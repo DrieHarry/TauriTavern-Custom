@@ -37,7 +37,7 @@ impl AgentRuntimeService {
     ) -> Result<AgentRunHandleDto, ApplicationError> {
         let _admission = self.run_lifecycle_lock.lock().await;
         let stream_override = dto.options.stream;
-        let Some(prompt_snapshot) = dto.prompt_snapshot.take() else {
+        let Some(mut prompt_snapshot) = dto.prompt_snapshot.take() else {
             return Err(ApplicationError::ValidationError(
                 "agent.prompt_snapshot_required: Agent tool loop requires a concrete prompt snapshot"
                     .to_string(),
@@ -64,7 +64,7 @@ impl AgentRuntimeService {
             )));
         }
         ensure_profile_model_configured(&resolved_profile)?;
-        let request = admit_prompt_snapshot(&prompt_snapshot, &resolved_profile.context)?;
+        let request = admit_prompt_snapshot(&mut prompt_snapshot, &resolved_profile.context)?;
         let prompt_snapshot = attach_frozen_run_input_snapshot(
             prompt_snapshot,
             dto.frozen_run_input_snapshot.take(),
@@ -344,7 +344,7 @@ impl AgentRuntimeService {
     ) -> Result<Vec<u8>, ApplicationError> {
         let path = WorkspacePath::parse(dto.path)?;
         Ok(self
-            .workspace_files(&dto.run_id)
+            .owned_files(&dto.owner)
             .await?
             .read_file(&path, MAX_TOOL_IMAGE_BYTES)
             .await?)
@@ -355,11 +355,7 @@ impl AgentRuntimeService {
         dto: AgentReadWorkspaceFileDto,
     ) -> Result<AgentWorkspaceFileDto, ApplicationError> {
         let path = WorkspacePath::parse(dto.path)?;
-        let file = self
-            .workspace_files(&dto.run_id)
-            .await?
-            .read_text(&path)
-            .await?;
+        let file = self.owned_files(&dto.owner).await?.read_text(&path).await?;
         let metrics = TextMetrics::from_text(&file.text);
         Ok(AgentWorkspaceFileDto {
             path: file.path.as_str().to_string(),
