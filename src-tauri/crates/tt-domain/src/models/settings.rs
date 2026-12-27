@@ -6,14 +6,11 @@ use serde_json::Value;
 use url::Url;
 
 use crate::errors::DomainError;
+use crate::models::request_proxy::{BypassRule, RequestProxy};
 use crate::models::update::UpdateChannel;
 
 fn default_perf_profile() -> String {
     "auto".to_string()
-}
-
-fn default_panel_runtime_profile() -> String {
-    "off".to_string()
 }
 
 fn default_embedded_runtime_profile() -> String {
@@ -145,12 +142,38 @@ impl Default for RequestProxySettings {
 }
 
 impl RequestProxySettings {
-    /// A URL without a scheme, including `host:port`, names an HTTP proxy.
-    pub fn proxy_url(&self) -> Result<Option<Url>, DomainError> {
+    pub fn proxy(&self) -> Result<Option<RequestProxy>, DomainError> {
         if !self.enabled {
             return Ok(None);
         }
+        Ok(Some(RequestProxy {
+            server: self.server()?,
+            bypass: self
+                .bypass_entries()
+                .map(str::parse)
+                .collect::<Result<_, _>>()?,
+        }))
+    }
 
+    pub fn take_invalid_bypass(&mut self) -> Vec<String> {
+        let (valid, invalid) = self
+            .bypass_entries()
+            .map(str::to_owned)
+            .partition(|entry| entry.parse::<BypassRule>().is_ok());
+        self.bypass = valid;
+        invalid
+    }
+
+    fn bypass_entries(&self) -> impl Iterator<Item = &str> {
+        self.bypass
+            .iter()
+            .flat_map(|line| line.split(','))
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+    }
+
+    /// A URL without a scheme, including `host:port`, names an HTTP proxy.
+    fn server(&self) -> Result<Url, DomainError> {
         let url = self.url.trim();
         if url.is_empty() {
             return Err(DomainError::InvalidData(
@@ -182,7 +205,7 @@ impl RequestProxySettings {
                 "Request proxy URL must not include a path, query, or fragment".to_string(),
             ));
         }
-        Ok(Some(proxy_url))
+        Ok(proxy_url)
     }
 }
 
@@ -369,8 +392,6 @@ pub struct TauriTavernSettings {
     pub updates: AppUpdateSettings,
     #[serde(default = "default_perf_profile")]
     pub perf_profile: String,
-    #[serde(default = "default_panel_runtime_profile")]
-    pub panel_runtime_profile: String,
     #[serde(default = "default_embedded_runtime_profile")]
     pub embedded_runtime_profile: String,
     #[serde(default)]
@@ -416,7 +437,6 @@ impl Default for TauriTavernSettings {
         Self {
             updates: AppUpdateSettings::default(),
             perf_profile: default_perf_profile(),
-            panel_runtime_profile: default_panel_runtime_profile(),
             embedded_runtime_profile: default_embedded_runtime_profile(),
             chat_virtualization_enabled: false,
             cold_swipes_enabled: false,

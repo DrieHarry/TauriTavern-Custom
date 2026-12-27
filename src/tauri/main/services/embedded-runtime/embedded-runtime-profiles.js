@@ -9,7 +9,6 @@ import {
     EMBEDDED_RUNTIME_PROFILE_OFF,
     normalizeEmbeddedRuntimeProfileName,
 } from './embedded-runtime-profile-state.js';
-import { EmbeddedRuntimeKind } from './runtime-kinds.js';
 
 /**
  * @typedef {import('./types.js').EmbeddedRuntimeProfile} EmbeddedRuntimeProfile
@@ -18,38 +17,15 @@ import { EmbeddedRuntimeKind } from './runtime-kinds.js';
 /** @type {EmbeddedRuntimeProfile} */
 const COMPAT_PROFILE = Object.freeze({
     name: 'compat',
-    maxActiveWeight: 200,
     maxActiveIframes: 18,
-    maxActiveSlots: 80,
-    maxSoftParkedIframes: 36,
-    softParkTtlMs: 120_000,
-    parkWhenHiddenKinds: Object.freeze([
-        EmbeddedRuntimeKind.JsrHtmlRender,
-        EmbeddedRuntimeKind.LittleWhiteBoxHtmlRender,
-    ]),
     rootMargin: '400px 0px',
-    threshold: 0,
 });
 
 /** @type {EmbeddedRuntimeProfile} */
 const MOBILE_SAFE_PROFILE = Object.freeze({
     name: 'mobile-safe',
-    maxActiveWeight: 80,
     maxActiveIframes: 8,
-    maxActiveSlots: 30,
-    maxSoftParkedIframes: 16,
-    softParkTtlMs: 45_000,
-    parkWhenHiddenKinds: Object.freeze([
-        EmbeddedRuntimeKind.JsrHtmlRender,
-        EmbeddedRuntimeKind.LittleWhiteBoxHtmlRender,
-    ]),
     rootMargin: '900px 0px',
-    threshold: 0,
-});
-
-export const EMBEDDED_RUNTIME_PROFILES = Object.freeze({
-    compat: COMPAT_PROFILE,
-    'mobile-safe': MOBILE_SAFE_PROFILE,
 });
 
 /** @param {string} profileName */

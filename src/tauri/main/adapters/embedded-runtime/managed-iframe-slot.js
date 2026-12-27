@@ -6,82 +6,51 @@
  * @typedef {{ iframe: HTMLIFrameElement; src: string; srcdoc: string | null; capture: SourceCapture | null; ownedUrl: string }} IframeSource
  */
 
-import { dropParkedManagedIframe, isManagedIframeParked, parkManagedIframe, takeParkedManagedIframe } from './managed-iframe-parking-lot.js';
+const BUTTON_CLASS = 'tt-runtime-placeholder';
+const GHOST_CLASS = 'tt-runtime-ghost';
 
-const BUDGET_PLACEHOLDER_CLASS = 'tt-runtime-placeholder';
-const GHOST_PLACEHOLDER_CLASS = 'tt-runtime-ghost';
-
-/**
- * Marks an iframe mutation as managed by TauriTavern embedded-runtime so that
- * chat-level self-healing observers can ignore it.
- *
- * @param {HTMLIFrameElement} iframe
- */
+/** @param {HTMLIFrameElement} iframe */
 function markManagedIframeMutation(iframe) {
     iframe.dataset.ttRuntimeManaged = '1';
     queueMicrotask(() => {
-        // Callers mutate childList after this function returns, so observer
-        // delivery is queued behind this microtask. Keep the marker until then.
+        // Mutation observers report after this microtask; the marker must outlast them.
         queueMicrotask(() => {
             delete iframe.dataset.ttRuntimeManaged;
         });
     });
 }
 
-/**
- * @param {HTMLElement} host
- */
+/** @param {HTMLElement} host */
 function findHostIframe(host) {
-    const iframe = host.querySelector('iframe');
-    return iframe instanceof HTMLIFrameElement ? iframe : null;
+    return host.querySelector('iframe');
 }
 
-/**
- * @param {HTMLElement} host
- */
-function findHostBudgetPlaceholder(host) {
-    const el = host.querySelector(`.${BUDGET_PLACEHOLDER_CLASS}`);
+/** @param {HTMLElement} host */
+function findButton(host) {
+    const el = host.querySelector(`.${BUTTON_CLASS}`);
     return el instanceof HTMLButtonElement ? el : null;
 }
 
-/**
- * @param {HTMLElement} host
- */
-function findHostGhostPlaceholder(host) {
-    const el = host.querySelector(`.${GHOST_PLACEHOLDER_CLASS}`);
+/** @param {HTMLElement} host */
+function findGhost(host) {
+    const el = host.querySelector(`.${GHOST_CLASS}`);
     return el instanceof HTMLElement ? el : null;
 }
 
 /**
  * @param {object} options
  * @param {string} options.id
- * @param {string} options.kind
  * @param {HTMLElement} options.host
- * @param {number} options.maxSoftParkedIframes
- * @param {number} options.softParkTtlMs
  * @param {() => void} options.onSourceSettled
- * @param {number} [options.priority]
- * @param {number} [options.weight]
  * @returns {EmbeddedRuntimeSlot}
  */
 export function createManagedIframeSlot({
     id,
-    kind,
     host,
-    maxSoftParkedIframes,
-    softParkTtlMs,
     onSourceSettled,
-    priority = 0,
-    weight = 10,
 }) {
     if (!(host instanceof HTMLElement)) {
         throw new Error(`createManagedIframeSlot(${id}): host must be an HTMLElement`);
-    }
-    if (!Number.isFinite(Number(maxSoftParkedIframes))) {
-        throw new Error(`createManagedIframeSlot(${id}): maxSoftParkedIframes must be a number`);
-    }
-    if (!Number.isFinite(Number(softParkTtlMs))) {
-        throw new Error(`createManagedIframeSlot(${id}): softParkTtlMs must be a number`);
     }
     if (typeof onSourceSettled !== 'function') {
         throw new TypeError(`createManagedIframeSlot(${id}): onSourceSettled must be a function`);
@@ -104,8 +73,7 @@ export function createManagedIframeSlot({
         } catch (error) {
             reading.capture = { status: 'failed', error };
         }
-        // A completed read owns only its source data, never a pending DOM action.
-        // Replacement/disposal drops the source; the manager decides what to do now.
+        // A finished read never touches the DOM; the manager decides what happens to the page.
         if (source === reading) {
             if (reading.capture?.status === 'failed') {
                 console.warn(`Embedded iframe source(${id}) unavailable`, reading.capture.error);
@@ -143,14 +111,14 @@ export function createManagedIframeSlot({
     const getRecoveryFailure = () => {
         if (source?.capture?.status === 'failed') return source.capture;
         const iframe = source?.iframe;
-        if (iframe?.isConnected && !host.contains(iframe) && !isManagedIframeParked(id, iframe)) {
+        if (iframe?.isConnected && !host.contains(iframe)) {
             return { error: `Embedded iframe(${id}) was moved to another host` };
         }
         return null;
     };
 
-    const canHydrate = () => !disposed && host.isConnected && (findHostIframe(host) !== null
-        || (source !== null && source.capture?.status !== 'pending' && getRecoveryFailure() === null));
+    const canHydrate = () => !disposed && host.isConnected
+        && source !== null && source.capture?.status !== 'pending' && getRecoveryFailure() === null;
 
     const removeIframe = () => {
         const iframe = findHostIframe(host);
@@ -161,24 +129,18 @@ export function createManagedIframeSlot({
         iframe.remove();
     };
 
-    /**
-     * @param {number} heightPx
-     * @param {string} reason
-     */
-    const ensureBudgetPlaceholder = (heightPx, reason) => {
-        const existing = findHostBudgetPlaceholder(host);
+    /** @param {number} heightPx */
+    const ensureButton = (heightPx) => {
+        const existing = findButton(host);
         if (existing) {
             existing.style.minHeight = `${heightPx}px`;
-            existing.dataset.ttRuntimeParkReason = reason;
-            existing.disabled = reason === 'source-unavailable';
+            existing.disabled = false;
             return existing;
         }
 
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = BUDGET_PLACEHOLDER_CLASS;
-        el.disabled = reason === 'source-unavailable';
-        el.dataset.ttRuntimeParkReason = reason;
+        el.className = BUTTON_CLASS;
         el.style.minHeight = `${heightPx}px`;
 
         const title = document.createElement('span');
@@ -194,18 +156,16 @@ export function createManagedIframeSlot({
         return el;
     };
 
-    /**
-     * @param {number} heightPx
-     */
-    const ensureGhostPlaceholder = (heightPx) => {
-        const existing = findHostGhostPlaceholder(host);
+    /** @param {number} heightPx */
+    const ensureGhost = (heightPx) => {
+        const existing = findGhost(host);
         if (existing) {
             existing.style.minHeight = `${heightPx}px`;
             return existing;
         }
 
         const el = document.createElement('div');
-        el.className = GHOST_PLACEHOLDER_CLASS;
+        el.className = GHOST_CLASS;
         el.setAttribute('aria-hidden', 'true');
         el.style.minHeight = `${heightPx}px`;
         host.append(el);
@@ -213,20 +173,15 @@ export function createManagedIframeSlot({
     };
 
     const removePlaceholders = () => {
-        const budget = findHostBudgetPlaceholder(host);
-        if (budget) {
-            budget.remove();
-        }
-        const ghost = findHostGhostPlaceholder(host);
-        if (ghost) {
-            ghost.remove();
-        }
+        findButton(host)?.remove();
+        findGhost(host)?.remove();
     };
 
     /** @param {unknown} error */
     const showRecoveryError = (error) => {
         removePlaceholders();
-        const placeholder = ensureBudgetPlaceholder(lastMeasuredHeight || 240, 'source-unavailable');
+        const placeholder = ensureButton(lastMeasuredHeight || 240);
+        placeholder.disabled = true;
         placeholder.tabIndex = -1;
         placeholder.title = String(error);
         placeholder.style.cursor = 'default';
@@ -247,19 +202,11 @@ export function createManagedIframeSlot({
         return lastMeasuredHeight || 240;
     };
 
-    /** @param {HTMLIFrameElement} iframe */
-    const parkIframe = (iframe) => {
-        if (maxSoftParkedIframes > 0 && source?.capture === null) {
-            parkManagedIframe({ id, iframe, maxIframes: maxSoftParkedIframes, ttlMs: softParkTtlMs });
-        }
-    };
-
     const hydrate = () => {
         if (disposed || !host.isConnected) return;
         const existing = findHostIframe(host);
         const current = ensureSource();
         if (existing) {
-            dropParkedManagedIframe(id);
             removePlaceholders();
             return;
         }
@@ -270,39 +217,27 @@ export function createManagedIframeSlot({
         }
         if (current.capture?.status === 'pending') return;
 
-        // refresh() may have observed a replacement before it too was removed.
-        // A parked predecessor must not override the latest renderer element.
-        if (!isManagedIframeParked(id, current.iframe)) dropParkedManagedIframe(id);
-        const iframe = takeParkedManagedIframe(id) ?? current.iframe;
+        const { iframe } = current;
         markManagedIframeMutation(iframe);
         if (current.capture?.status === 'ready') {
-            // The owned URL lives with its source, independently of renderer URLs.
-            iframe.remove();
             current.ownedUrl ||= URL.createObjectURL(current.capture.blob);
             iframe.src = current.ownedUrl;
         }
-        const placeholder = findHostBudgetPlaceholder(host) ?? findHostGhostPlaceholder(host);
+        const placeholder = findButton(host) ?? findGhost(host);
         if (placeholder) placeholder.replaceWith(iframe);
         else host.append(iframe);
         removePlaceholders();
     };
 
-    /** @param {string} reason */
-    const dehydrate = (reason) => {
+    /** @type {EmbeddedRuntimeSlot['dehydrate']} */
+    const dehydrate = (placeholder) => {
         if (disposed) return;
         const iframe = findHostIframe(host);
         const current = ensureSource();
-        if (iframe) dropParkedManagedIframe(id);
         if (iframe && current.capture && current.capture.status !== 'ready') {
-            // Keep the live page until we have enough source data to restore it.
             return;
         }
-        if (reason !== 'budget' && reason !== 'visibility') {
-            removePlaceholders();
-            removeIframe();
-            return;
-        }
-        if (reason === 'budget') {
+        if (placeholder === 'button') {
             const failure = getRecoveryFailure();
             if (failure) {
                 showRecoveryError(failure.error);
@@ -311,29 +246,26 @@ export function createManagedIframeSlot({
         }
 
         const height = iframe ? measureIframeHeight(iframe) : lastMeasuredHeight || 240;
-        const obsolete = reason === 'budget' ? findHostGhostPlaceholder(host) : findHostBudgetPlaceholder(host);
-        obsolete?.remove();
-        const placeholder = reason === 'budget'
-            ? ensureBudgetPlaceholder(height, reason)
-            : ensureGhostPlaceholder(height);
+        let element;
+        if (placeholder === 'button') {
+            findGhost(host)?.remove();
+            element = ensureButton(height);
+        } else {
+            findButton(host)?.remove();
+            element = ensureGhost(height);
+        }
         if (iframe) {
             markManagedIframeMutation(iframe);
-            iframe.replaceWith(placeholder);
-            parkIframe(iframe);
+            iframe.replaceWith(element);
         }
     };
 
-    // Capture while the renderer's original URL is still available, before the
-    // first scheduled budget/visibility decision can detach the iframe.
+    // The renderer may revoke its URL later.
     ensureSource();
 
     return {
         id,
-        kind,
         element: host,
-        priority,
-        weight,
-        iframeCount: 1,
         isResident: () => !disposed && host.isConnected && findHostIframe(host) !== null,
         canHydrate,
         refresh: () => {
@@ -344,7 +276,6 @@ export function createManagedIframeSlot({
         dispose: () => {
             disposed = true;
             removeIframe();
-            dropParkedManagedIframe(id);
             removePlaceholders();
             releaseSource();
         },

@@ -2,7 +2,6 @@ import { writeClipboardText } from '../../../tauri-bridge.js';
 
 const GLOBAL_KEY = '__TAURITAVERN_PERF__';
 const EMBEDDED_RUNTIME_KEY = '__TAURITAVERN_EMBEDDED_RUNTIME__';
-const PANEL_RUNTIME_KEY = '__TAURITAVERN_PANEL_RUNTIME__';
 const STORAGE_ENABLED_KEY = 'tt:perf';
 const STORAGE_POSITION_KEY = 'tt:perf:pos';
 
@@ -602,19 +601,6 @@ function createPerfController(options = {}) {
         }
     }
 
-    function getPanelRuntimeSample() {
-        try {
-            const runtime = globalThis[PANEL_RUNTIME_KEY];
-            if (!runtime || typeof runtime.getPerfSnapshot !== 'function') {
-                return null;
-            }
-
-            return runtime.getPerfSnapshot();
-        } catch {
-            return null;
-        }
-    }
-
     function getHeapSample() {
         try {
             const mem = globalThis.performance?.memory;
@@ -1027,7 +1013,6 @@ function createPerfController(options = {}) {
         const frameStats = computeFrameStats();
         const dom = getDomSample();
         const embeddedRuntime = getEmbeddedRuntimeSample();
-        const panelRuntime = getPanelRuntimeSample();
         const heap = getHeapSample();
         const lagStats = computeEventLoopLagStats();
 
@@ -1075,10 +1060,7 @@ function createPerfController(options = {}) {
         lines.push(`Invokes: inflight ${state.invokeInFlight} (peak ${state.invokeInFlightMax})  1s ${invokeCount1s}${invokeErrCount1s ? ` err:${invokeErrCount1s}` : ''}`);
         lines.push(`DOM: ${dom.elements ?? '-'}  mes: ${dom.mes ?? '-'}  iframes: ${dom.iframes ?? '-'}`);
         if (embeddedRuntime) {
-            lines.push(`Runtime: active ${embeddedRuntime.active}/${embeddedRuntime.registered}  iframes ${embeddedRuntime.activeIframes}  parked ${embeddedRuntime.parked}`);
-        }
-        if (panelRuntime) {
-            lines.push(`Panels: active ${panelRuntime.active}/${panelRuntime.registered}  parked ${panelRuntime.parked}`);
+            lines.push(`Runtime: active ${embeddedRuntime.active}/${embeddedRuntime.registered}  parked ${embeddedRuntime.parked}`);
         }
         if (heap) {
             const limitSuffix = heap.limit ? ` (limit ${formatMB(heap.limit)})` : '';
@@ -1317,7 +1299,6 @@ function createPerfController(options = {}) {
         const frameStats = computeFrameStats();
         const dom = getDomSample();
         const embeddedRuntime = getEmbeddedRuntimeSample();
-        const panelRuntime = getPanelRuntimeSample();
         const heap = getHeapSample();
         const eventLoopLag = computeEventLoopLagStats();
 
@@ -1372,7 +1353,6 @@ function createPerfController(options = {}) {
             },
             dom,
             embeddedRuntime,
-            panelRuntime,
             heap,
             init: {
                 totalMs: readMeasureDuration('tt:init:total'),
