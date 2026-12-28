@@ -242,7 +242,21 @@ pub async fn get_sillytavern_settings(
         .get_sillytavern_settings()
         .await
         .map_err(map_command_error("Failed to get SillyTavern settings"))?;
-    Ok(tauri::ipc::Response::new(result.bytes.to_vec()))
+    Ok(tauri::ipc::Response::new(result.bytes))
+}
+
+#[tauri::command]
+pub async fn get_world_names(
+    app_state: State<'_, Arc<AppState>>,
+) -> Result<Vec<String>, CommandError> {
+    log_command("get_world_names");
+
+    app_state
+        .services
+        .settings_service
+        .get_world_names()
+        .await
+        .map_err(map_command_error("Failed to get world names"))
 }
 
 #[tauri::command]

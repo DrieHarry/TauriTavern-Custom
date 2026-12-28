@@ -49,7 +49,7 @@
 - **打开聊天只加载 Index**：`loadItemizedPrompts(chatId)` 仅恢复 `mesId -> recordId` 映射，不加载任何 record。
 - **点击才加载 Record**：`.mes_prompt` 点击后，`promptItemize()` 按 `mesId` 懒加载对应 record（以及可选的上一条 record 用于 diff）并渲染 Inspector。
 - **生成链路不再常驻 records**：生成结束写入 record + 更新 index，不再把 record `push` 到全局数组里常驻。
-- **消息编辑语义保持**：
+- **消息编辑语义保持**：楼层号只以 index 为准
   - `swapItemizedPrompts()`：仅交换 index 的 `mesId` 映射
   - `deleteItemizedPromptForMessage()`：按上游语义 shift 后续 `mesId`，并删除被删除消息的 record
 - **删除/清理覆盖完整**：
@@ -59,9 +59,9 @@
 ### 兼容性边界
 
 - 仍复用 `localforage` 实例名 `SillyTavern_Prompts`，保证与上游/生态对存储实例名的假设一致。
-- legacy 格式（`chatId -> array`）在首次进入该 chat 且 index 不存在时，会被迁移为 Index + Records 并删除旧 key（一次性成本，后续打开聊天不再 whole-load）。
+- 上游格式（`chatId -> array`）不读取也不迁移，删除聊天时一并清除。
 
 ### 关键代码位置
 
-- `src/scripts/itemized-prompts.js`：Index/Record keys、加载/迁移、Inspector 懒加载、swap/delete 语义
+- `src/scripts/itemized-prompts.js`：Index/Record keys、加载、Inspector 懒加载、swap/delete 语义
 - `src/script.js`：生成写入、按钮显示（index presence）

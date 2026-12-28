@@ -12,13 +12,12 @@ import { copyText, uuidv4 } from './utils.js';
 let PromptArrayItemForRawPromptDisplay;
 let priorPromptArrayItemForRawPromptDisplay;
 
-// Keep the upstream storage namespace so legacy SillyTavern itemized prompts can be migrated in-place.
 const promptStorage = localforage.createInstance({ name: 'SillyTavern_Prompts' });
 
 // Storage contract (TauriTavern):
 // - `tt_prompts_index:<chatId>` stores a lightweight sorted index of { mesId, recordId }.
 // - `tt_prompts_record:<chatId>:<recordId>` stores the full prompt record, loaded on-demand (e.g. inspector click).
-// Legacy SillyTavern stores a full array under `<chatId>`; we migrate once and delete it to avoid cold-start bloat.
+// Upstream's full array under `<chatId>` is never read, only deleted with its chat.
 const TT_PROMPTS_INDEX_PREFIX = 'tt_prompts_index:';
 const TT_PROMPTS_RECORD_PREFIX = 'tt_prompts_record:';
 
@@ -213,41 +212,11 @@ async function loadPromptIndex(chatId) {
     return /** @type {ItemizedPromptIndexEntry[]} */ (value);
 }
 
-async function migrateLegacyPrompts(chatId) {
-    // One-time migration: convert legacy per-chat array into (index + per-record) storage.
-    // This still reads the legacy array once; subsequent loads only pull the small index.
-    const legacy = await promptStorage.getItem(chatId);
-    if (!legacy) {
-        await enqueueIndexWrite(chatId, []);
-        return [];
-    }
-    if (!Array.isArray(legacy)) {
-        throw new Error(`Invalid legacy itemized prompts for chatId: ${chatId}`);
-    }
-
-    /** @type {ItemizedPromptIndexEntry[]} */
-    const entries = [];
-    const seen = new Set();
-
-    for (let i = legacy.length - 1; i >= 0; i -= 1) {
-        const record = legacy[i];
-        const mesId = Number(record?.mesId);
-        if (!Number.isFinite(mesId)) {
-            throw new Error(`Invalid legacy itemized prompt: mesId missing for chatId: ${chatId}`);
-        }
-        if (seen.has(mesId)) {
-            continue;
-        }
-        seen.add(mesId);
-        const recordId = uuidv4();
-        await promptStorage.setItem(getRecordKey(chatId, recordId), record);
-        entries.push({ mesId, recordId });
-    }
-
-    entries.sort((a, b) => a.mesId - b.mesId);
-    await enqueueIndexWrite(chatId, entries);
-    await promptStorage.removeItem(chatId);
-    return entries;
+// The index owns positions; a stored record keeps the one it was written with.
+async function loadPromptRecord(chatId, { mesId, recordId }) {
+    const recordKey = getRecordKey(chatId, recordId);
+    const record = pendingRecordWrites.get(recordKey) ?? await promptStorage.getItem(recordKey);
+    return record && { ...record, mesId };
 }
 
 async function clonePromptStore(sourceChatId, targetChatId) {
@@ -264,10 +233,7 @@ async function clonePromptStore(sourceChatId, targetChatId) {
     const entriesSnapshot = itemizedPrompts.map((entry) => ({ mesId: entry.mesId, recordId: entry.recordId }));
 
     for (const entry of entriesSnapshot) {
-        const sourceKey = getRecordKey(sourceChatId, entry.recordId);
-        const record = pendingRecordWrites.has(sourceKey)
-            ? pendingRecordWrites.get(sourceKey)
-            : await promptStorage.getItem(sourceKey);
+        const record = await loadPromptRecord(sourceChatId, entry);
         if (record) {
             await promptStorage.setItem(getRecordKey(targetChatId, entry.recordId), record);
         }
@@ -296,22 +262,12 @@ export async function loadItemizedPrompts(chatId) {
     }
 
     try {
-        const index = await loadPromptIndex(chatId);
-        if (index) {
-            setActiveIndex(chatId, index);
-            await eventSource.emit(event_types.ITEMIZED_PROMPTS_LOADED, { chatId: chatId });
-            return;
-        }
+        setActiveIndex(chatId, await loadPromptIndex(chatId) ?? []);
+        await eventSource.emit(event_types.ITEMIZED_PROMPTS_LOADED, { chatId: chatId });
     } catch (error) {
         clearActiveIndex();
         console.warn(`Failed to load Prompt Inspector data for chat '${chatId}':`, error);
-        return;
     }
-
-    // Prompt Inspector is a low priority feature. We avoid per-chat legacy migration on chat open
-    // to keep IndexedDB work off the hot path. Existing legacy data can be dropped.
-    setActiveIndex(chatId, []);
-    await eventSource.emit(event_types.ITEMIZED_PROMPTS_LOADED, { chatId: chatId });
 }
 
 /**
@@ -363,25 +319,15 @@ export async function saveItemizedPrompts(chatId, { entriesSnapshot = null, clon
  * @returns
  */
 export async function replaceItemizedPromptText(mesId, promptText) {
-    if (!activeChatId) {
-        return;
-    }
-
-    const recordId = recordIdByMesId.get(Number(mesId));
-    if (!recordId) {
-        return;
-    }
-
-    const recordKey = getRecordKey(activeChatId, recordId);
-    const record = pendingRecordWrites.has(recordKey)
-        ? pendingRecordWrites.get(recordKey)
-        : await promptStorage.getItem(recordKey);
+    const chatId = activeChatId;
+    const entry = itemizedPrompts.find((x) => x.mesId === Number(mesId));
+    const record = entry && await loadPromptRecord(chatId, entry);
     if (!record) {
         return;
     }
 
     record.rawPrompt = promptText;
-    requestRecordWrite(recordKey, record);
+    requestRecordWrite(getRecordKey(chatId, entry.recordId), record);
 }
 
 /**
@@ -700,42 +646,15 @@ export async function promptItemize(itemizedPromptsOrRecords, requestedMesId) {
         return await promptItemizeRecords(itemizedPromptsOrRecords, requestedMesId);
     }
 
-    if (!activeChatId) {
+    const chatId = activeChatId;
+    const position = itemizedPrompts.findIndex((entry) => entry.mesId === Number(requestedMesId));
+    if (position < 0) {
         return null;
     }
 
-    const incomingMesId = Number(requestedMesId);
-    if (!Number.isFinite(incomingMesId)) {
-        return null;
-    }
-
-    const recordId = recordIdByMesId.get(incomingMesId);
-    if (!recordId) {
-        return null;
-    }
-
-    const recordKey = getRecordKey(activeChatId, recordId);
-    const record = pendingRecordWrites.has(recordKey)
-        ? pendingRecordWrites.get(recordKey)
-        : await promptStorage.getItem(recordKey);
-    if (!record) {
-        return null;
-    }
-
-    let priorRecord = null;
-    for (let i = itemizedPrompts.length - 1; i >= 0; i -= 1) {
-        const entry = itemizedPrompts[i];
-        if (entry.mesId < incomingMesId) {
-            const priorKey = getRecordKey(activeChatId, entry.recordId);
-            priorRecord = pendingRecordWrites.has(priorKey)
-                ? pendingRecordWrites.get(priorKey)
-                : await promptStorage.getItem(priorKey);
-            break;
-        }
-    }
-
-    const recordsForInspector = priorRecord ? [priorRecord, record] : [record];
-    return await promptItemizeRecords(recordsForInspector, incomingMesId);
+    const entries = itemizedPrompts.slice(Math.max(0, position - 1), position + 1);
+    const records = await Promise.all(entries.map((entry) => loadPromptRecord(chatId, entry)));
+    return await promptItemizeRecords(records.filter(Boolean), requestedMesId);
 }
 
 export function initItemizedPrompts() {
